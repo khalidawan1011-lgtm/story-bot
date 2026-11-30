@@ -643,6 +643,48 @@ def remake_thumbnail_file(row, channel=None) -> Path:
     return Path(create_thumbnail(lesson, None, path, channel, str(row["content_type"] or "short")))
 
 
+def _qa_gate(video_id: int, row, lesson, channel, video_path: Path, metadata: dict) -> str | None:
+    """None when the video may upload; otherwise why not (its status is set)."""
+    from .video_qa import link_video, run_qa, save, summary_line
+
+    conn = sqlite3.connect(settings.db_path)
+    try:
+        conn.execute("""CREATE TABLE IF NOT EXISTS video_qa (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT, video_id INTEGER, channel TEXT,
+            topic TEXT, title TEXT, content_type TEXT, verdict TEXT, critical INTEGER, review INTEGER,
+            major INTEGER, minor INTEGER, report TEXT, created_at TEXT,
+            decision TEXT, decided_by TEXT, decided_at TEXT, note TEXT)""")
+        done = conn.execute(
+            "SELECT verdict, decision FROM video_qa WHERE video_id = ? ORDER BY id DESC LIMIT 1", (video_id,),
+        ).fetchone()
+    finally:
+        conn.close()
+    if done and (done[0] == "pass" or done[1] == "approve"):
+        return None
+    if done and done[1] == "reject":
+        return f"{video_id}: rejected in QA review; not uploaded"
+    if done is None:
+        srt = video_path.parent / "subtitles.srt"
+        qa = run_qa(lesson, channel, str(row["content_type"] or "short"), video_path, video_path.parent,
+                    metadata, srt if srt.exists() else None)
+        qa_id = save(qa, video_path.parent.name)
+        link_video(qa_id, video_id)
+        verdict, line = qa.verdict, summary_line(qa)
+        if verdict == "pass":
+            return None
+    else:
+        verdict, line = done[0], f"QA {done[0]} (see the Video QA tab)"
+    status = "quality_failed" if verdict == "blocked" else "awaiting_approval"
+    conn = sqlite3.connect(settings.db_path)
+    try:
+        conn.execute("UPDATE videos SET status = ?, error = ?, upload_progress = 0 WHERE id = ? AND video_url IS NULL",
+                     (status, line[:900], video_id))
+        conn.commit()
+    finally:
+        conn.close()
+    return f"{video_id}: {'blocked by' if verdict == 'blocked' else 'waiting for review after'} Video QA; {line[:200]}"
+
+
 def _process_row(row: sqlite3.Row, *, bypass_safety_cap: bool = False) -> str:
     video_id = int(row["id"])
     video_path = Path(row["video_path"])
@@ -765,10 +807,15 @@ def _process_row(row: sqlite3.Row, *, bypass_safety_cap: bool = False) -> str:
                         "for this YouTube account) "
                         "— resumes after the YouTube quota day resets")
 
+            lesson = load_lesson_for(channel, row["topic"])
             metadata = build_metadata(
-                load_lesson_for(channel, row["topic"]), channel,
-                content_type=row["content_type"] or "short",
+                lesson, channel, content_type=row["content_type"] or "short", run_dir=video_path.parent,
             )
+            # A video made before Video QA existed is checked now, before it
+            # may publish (video_qa.py); one that fails waits or is blocked.
+            blocked = _qa_gate(video_id, row, lesson, channel, video_path, metadata)
+            if blocked:
+                return blocked
             from .youtube_upload import find_youtube_title_duplicate
 
             on_channel = find_youtube_title_duplicate(channel, str(metadata["title"]))

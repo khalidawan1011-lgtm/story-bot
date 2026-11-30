@@ -86,6 +86,13 @@ def main() -> None:
     audit.add_argument("--days", default="7", help="How many days of uploads to check.")
     audit.add_argument("--fix", default="true", help="false = only report, change nothing.")
     audit.add_argument("--channel", default="", help="Only this channel id (blank = all).")
+    qa_list = sub.add_parser("qa-list", help="Video QA reports: verdict, problems and what to fix.")
+    qa_list.add_argument("--limit", default="20")
+    qa_review = sub.add_parser("qa-review", help="Approve or reject a video waiting for QA review.")
+    qa_review.add_argument("--id", required=True, help="QA report number (qa-list).")
+    qa_review.add_argument("--decision", required=True, choices=["approve", "reject"])
+    qa_review.add_argument("--note", default="")
+    qa_review.add_argument("--by", default="cli")
     verify_thumbs = sub.add_parser(
         "verify-thumbnails",
         help="Check that YouTube shows the exact thumbnail the bot stored for each recent video; put it back if not.")
@@ -371,6 +378,22 @@ def main() -> None:
             used = f" -> ours: {v['our_title']}" if v["our_title"] else (" (reserved)" if v["used_at"] else "")
             print(f"  {v['ratio']:>5.1f}x  {v['views']:>9,} views  {'Short' if v['short'] else 'long '}  "
                   f"[{v['competitor_name']}] {v['title'][:70]}{used}")
+        return
+    elif args.command == "qa-list":
+        from .video_qa import recent
+        for row in recent(int(args.limit)):
+            c = row["report"].get("counts", {})
+            print(f"#{row['id']} [{row['verdict']}{'/' + row['decision'] if row.get('decision') else ''}] "
+                  f"{row['channel']} {row['content_type']} video {row.get('video_id')} ({row.get('video_status')}): "
+                  f"{row['title'][:60]} | critical {c.get('critical', 0)}, review {c.get('review', 0)}, "
+                  f"major {c.get('major', 0)}, minor {c.get('minor', 0)}")
+            for issue in row["report"].get("issues", [])[:5]:
+                where = f" scene {issue['scene']}" if issue.get("scene") else ""
+                print(f"    - [{issue['severity']}]{where} {issue['message']} -> {issue['fix']}")
+        return
+    elif args.command == "qa-review":
+        from .video_qa import decide
+        print(decide(int(args.id), args.decision, who=args.by, note=args.note))
         return
     elif args.command == "verify-thumbnails":
         from .thumbnail_memory import verify_recent

@@ -373,6 +373,7 @@ def home():
         social=social_accounts.public_status(ch.id), social_uploads=social_uploads_for_channel(ch.id),
         github=github_identity.identity(),
         bot_api=_bot_api_view(),
+        qa=_qa_view(),
         stats={"topics": len(topics), "videos": len(vids), "uploaded": uploaded,
                "today": videos_generated_today_count(ch.id)},
     )
@@ -381,6 +382,79 @@ def home():
 # ------------------------------------------------------------------ Bot API
 # Other bots manage this one through /api/v1 (src/bot_api.py); the tab
 # "Bot API" creates keys for them and connects to other bots' APIs.
+
+# ------------------------------------------------------------------ Video QA
+_QA_GITHUB_DB = settings.root / "runs" / "qa_github_state.sqlite3"
+
+
+def _github_repo() -> str:
+    import subprocess as _sp
+
+    url = _sp.run(["git", "remote", "get-url", "origin"], cwd=settings.root,
+                  capture_output=True, text=True).stdout.strip()
+    match = re.search(r"github\.com[:/]([^/]+/[^/.]+)", url)
+    return match.group(1) if match else ""
+
+
+def _qa_view() -> dict:
+    from src import video_qa
+
+    github = []
+    fetched = ""
+    if _QA_GITHUB_DB.exists():
+        github = video_qa.recent(40, db_path=_QA_GITHUB_DB)
+        fetched = datetime.fromtimestamp(_QA_GITHUB_DB.stat().st_mtime).strftime("%d %b %H:%M")
+    return {"local": video_qa.recent(40), "github": github, "github_fetched": fetched, "repo": _github_repo()}
+
+
+@app.post("/qa/refresh-github")
+def qa_refresh_github():
+    """Read the GitHub runs' QA reports from the public bot-state branch."""
+    import urllib.request as _ur
+
+    ch = current_channel()
+    repo = _github_repo()
+    try:
+        url = f"https://raw.githubusercontent.com/{repo}/bot-state/bot.sqlite3"
+        with _ur.urlopen(_ur.Request(url, headers={"User-Agent": "story-bot"}), timeout=60) as response:
+            data = response.read()
+        _QA_GITHUB_DB.parent.mkdir(parents=True, exist_ok=True)
+        _QA_GITHUB_DB.write_bytes(data)
+        flash("GitHub QA reports loaded.", "ok")
+    except Exception as exc:
+        flash(f"Could not read GitHub's reports: {exc}", "error")
+    return redirect(url_for("home", channel=ch.id, _anchor="videoqa"))
+
+
+@app.post("/qa/decide")
+def qa_decide():
+    from src import video_qa
+
+    ch = current_channel()
+    where = request.form.get("where", "local")
+    qa_id = request.form.get("qa_id", "")
+    decision = request.form.get("decision", "")
+    note = (request.form.get("note") or "").strip()
+    if decision not in ("approve", "reject") or not qa_id.isdigit():
+        flash("Choose approve or reject.", "error")
+        return redirect(url_for("home", channel=ch.id, _anchor="videoqa"))
+    if where == "github":
+        import subprocess as _sp
+
+        result = _sp.run(["gh", "workflow", "run", "video-qa-review.yml", "-R", _github_repo(),
+                          "-f", f"qa_id={qa_id}", "-f", f"decision={decision}", "-f", f"note={note}"],
+                         capture_output=True, text=True)
+        if result.returncode == 0:
+            flash(f"Sent to GitHub: QA #{qa_id} {decision}. The next daily run uploads an approved video.", "ok")
+        else:
+            flash(f"GitHub did not take it: {(result.stderr or result.stdout).strip()[:300]}", "error")
+    else:
+        try:
+            flash(video_qa.decide(int(qa_id), decision, who="dashboard", note=note), "ok")
+        except ValueError as exc:
+            flash(str(exc), "error")
+    return redirect(url_for("home", channel=ch.id, _anchor="videoqa"))
+
 
 @app.post("/bot-api/key-create")
 def bot_api_key_create():
@@ -2417,6 +2491,7 @@ PAGE = r"""
     <button type="button" data-section="analytics">Analytics &amp; Queue</button>
     <button type="button" data-section="library">Video Library</button>
     <button type="button" data-section="system">System</button>
+    <button type="button" data-section="videoqa">Video QA</button>
     <button type="button" data-section="botapi">Bot API</button>
   </nav>
 
@@ -3371,6 +3446,63 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
   <div class="card jobs-box" data-job-scope="all"><div class="muted jobs-empty">No jobs yet.</div></div>
 
   </section>
+  <section class="dash-section" id="section-videoqa">
+  <div class="section-head"><h2>Video QA</h2><div class="muted">Har video publish se pehle check hoti hai: script, facts, footage, render, subtitles, description</div></div>
+  <div class="hint" style="margin-bottom:12px"><b>pass</b>: upload ho sakti hai. <b>review</b>: koi tareekhi daawa ya check pakka nahi; aap Approve karein to upload hogi. <b>blocked</b>: critical ghalti; ye kabhi upload nahi hogi, dobara banani hogi.</div>
+  {% macro qa_list(rows, where) %}
+    {% for r in rows %}{% set c = r.report.counts or {} %}
+    <details class="card" style="margin-bottom:10px;padding:12px">
+      <summary style="cursor:pointer">
+        <span class="chip" style="{{ 'background:#3a1515;color:#ff8a8a' if r.verdict=='blocked' else ('background:#3a2f12;color:var(--warn)' if r.verdict=='review' else 'background:#123a1f;color:var(--ok)') }}">{{r.verdict}}{% if r.decision %} · {{r.decision}}d{% endif %}</span>
+        <strong>#{{r.id}}</strong> {{r.channel}} · {{r.content_type}} · {{(r.title or '')[:70]}}
+        <span class="muted"> · critical {{c.critical or 0}} · review {{c.review or 0}} · major {{c.major or 0}} · minor {{c.minor or 0}}{% if r.video_status %} · video: {{r.video_status}}{% endif %} · {{(r.created_at or '')[:16].replace('T',' ')}}</span>
+      </summary>
+      {% if r.verdict == 'review' and not r.decision %}
+      <form method="post" action="/qa/decide" class="row" style="margin:10px 0;gap:8px">
+        <input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="where" value="{{where}}"><input type="hidden" name="qa_id" value="{{r.id}}">
+        <input name="note" placeholder="Note (kya check kiya)" style="flex:1;min-width:200px">
+        <button class="green sm" name="decision" value="approve" type="submit" onclick="return confirm('Maine claims source se check kar liye hain. Approve?')">Approve</button>
+        <button class="ghost sm" name="decision" value="reject" type="submit">Reject</button>
+      </form>{% endif %}
+      {% if r.note %}<div class="hint">Decision note: {{r.note}} ({{r.decided_by}})</div>{% endif %}
+      <table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:.92em">
+        <tr class="muted" style="text-align:left"><th>Severity</th><th>Check</th><th>Scene / time</th><th>Problem</th><th>Fix</th></tr>
+        {% for i in r.report.issues or [] %}
+        <tr style="border-top:1px solid var(--line,#333);vertical-align:top">
+          <td>{{i.severity}}</td><td>{{i.check}}</td>
+          <td>{% if i.scene %}{{i.scene}}{% endif %}{% if i.at is not none %} @ {{ (i.at|int // 60) }}:{{ '%02d' % (i.at|int % 60) }}{% endif %}</td>
+          <td>{{i.message}}{% if i.evidence %}<div class="muted">{{i.evidence[:160]}}</div>{% endif %}</td><td>{{i.fix}}</td>
+        </tr>{% else %}<tr><td colspan="5" class="muted">No problems found.</td></tr>{% endfor %}
+      </table>
+      {% if r.report.storyboard %}
+      <details style="margin-top:8px"><summary class="muted" style="cursor:pointer">Storyboard ({{r.report.storyboard|length}} scenes)</summary>
+        <table style="width:100%;border-collapse:collapse;font-size:.88em">
+          <tr class="muted" style="text-align:left"><th>#</th><th>Start</th><th>Narration</th><th>On screen</th><th>Shared words</th></tr>
+          {% for s in r.report.storyboard %}
+          <tr style="border-top:1px solid var(--line,#333);vertical-align:top"><td>{{s.scene}}</td>
+            <td>{% if s.start is not none %}{{ (s.start|int // 60) }}:{{ '%02d' % (s.start|int % 60) }}{% endif %}</td>
+            <td>{{(s.narration or '')[:140]}}</td><td>{{s.visual}}: {{(s.visual_description or '')[:80]}}</td>
+            <td>{% if s.relevance is none %}-{% else %}{{s.shared_words|join(', ') or 'none'}}{% endif %}</td></tr>
+          {% endfor %}
+        </table></details>{% endif %}
+      <div class="muted" style="margin-top:6px">Checks run: {{(r.report.checks_run or [])|join(', ')}}</div>
+    </details>
+    {% else %}<div class="muted">Abhi koi report nahi.</div>{% endfor %}
+  {% endmacro %}
+
+  <h2>GitHub daily runs</h2>
+  <div class="card" style="margin-bottom:14px">
+    <form method="post" action="/qa/refresh-github" class="row" style="justify-content:space-between">
+      <input type="hidden" name="channel" value="{{ch.id}}">
+      <div class="muted">{{qa.repo}} · {% if qa.github_fetched %}loaded {{qa.github_fetched}}{% else %}not loaded yet{% endif %}. Approve/Reject yahan se GitHub ka "Video QA review" run chalata hai.</div>
+      <button class="ghost sm" type="submit">Load GitHub reports</button>
+    </form>
+  </div>
+  {{ qa_list(qa.github, 'github') }}
+
+  <h2>This PC</h2>
+  {{ qa_list(qa.local, 'local') }}
+  </section>
   <section class="dash-section" id="section-botapi">
   <div class="section-head"><h2>Bot API</h2><div class="muted">Doosre bots is bot ko chala sakein, aur ye bot doosre bots se baat kare</div></div>
 
@@ -3555,7 +3687,7 @@ document.querySelectorAll('.platform-tabs button').forEach(x=>x.addEventListener
 function openPlatform(name){showSection('connections');showPlatform(name);}
 function openSetup(){showSection('overview');const el=document.getElementById('yt-setup');if(el)el.scrollIntoView({behavior:'smooth',block:'start'});}
 showPlatform(localStorage.getItem('storybot-platform')||'youtube');function showSection(name){
-  const valid=['overview','connections','create','analytics','library','system','botapi'];
+  const valid=['overview','connections','create','analytics','library','system','videoqa','botapi'];
   if(!valid.includes(name)) name='overview';
   document.querySelectorAll('.dash-section').forEach(x=>x.classList.toggle('active',x.id==='section-'+name));
   document.querySelectorAll('.section-nav button').forEach(x=>x.classList.toggle('active',x.dataset.section===name));

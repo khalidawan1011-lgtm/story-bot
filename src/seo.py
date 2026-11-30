@@ -240,7 +240,31 @@ def _kids_short_title(lesson: Lesson, labels: list[str]) -> str:
     return f"{challenge} | {lesson.title}"[:100]
 
 
-def build_metadata(lesson: Lesson, channel=None, content_type: str = "short") -> dict[str, object]:
+def real_chapters(lesson: Lesson, run_dir) -> list[str]:
+    """Chapters at the real scene times written by the render (scene_timings.json)."""
+    if not run_dir:
+        return []
+    import json as _json
+    from pathlib import Path as _Path
+
+    try:
+        data = _json.loads((_Path(run_dir) / "scene_timings.json").read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    from .video_qa import chapters_from_timings
+
+    starts = data.get("starts") or []
+    if len(starts) < len(lesson.scenes):
+        return []
+    return chapters_from_timings(lesson, starts[: len(lesson.scenes)], sum(data.get("lengths") or []) or None)
+
+
+_CHAPTERS: list[str] = []
+
+
+def build_metadata(lesson: Lesson, channel=None, content_type: str = "short", run_dir=None) -> dict[str, object]:
+    global _CHAPTERS
+    _CHAPTERS = real_chapters(lesson, run_dir) if content_type == "long" else []
     metadata = _build_metadata(lesson, channel, content_type)
     from .language import channel_language
 
@@ -300,15 +324,14 @@ def _long_metadata(lesson: Lesson, channel=None) -> dict[str, object]:
     core = _with_urdu(channel, list(getattr(channel, "keywords", ()) or ()) or _GENRE_KEYWORDS.get(genre, [genre]))
     title = _seo_title(clean_title, f"| {suffix or genre.title() + ' Video'}", _title_keywords(channel, core))
 
-    chapter_step = max(10, int(300 / max(1, len(labels))))
-    chapters = [
-        f"{(index * chapter_step) // 60}:{(index * chapter_step) % 60:02d} {label}"
-        for index, label in enumerate(labels)
-    ]
+    # Real scene times only (build_metadata's run_dir). The old fixed 300/n
+    # second steps pointed chapters at the wrong scenes, so without timings
+    # there are no chapters at all.
+    chapters = list(_CHAPTERS)
     description = _assemble_description([
         lesson.intro or f"Enjoy this complete {genre} video: {clean_title}.",
         (STORY_MARKER, _story_body(lesson, skip_intro=True)),
-        "Chapters:\n" + "\n".join(chapters),
+        ("Chapters:\n" + "\n".join(chapters)) if chapters else "",
         "In this video:\n" + "\n".join(f"- {label}" for label in labels[:20]),
         _keyword_line(core[:5] + keywords[:5]),
         f"Subscribe for a full-length {genre} video every week.",

@@ -934,6 +934,26 @@ def _render_and_join(lesson: Lesson, audio_path: Path, output_path: Path, run_di
     if settings.enable_transitions and len(holds) > 1:
         # Never let a transition eat more than a third of the shortest scene.
         transition = max(0.0, min(settings.transition_seconds, min(holds) * 0.35))
+    # Where each scene starts in the finished video, for real chapters and the
+    # QA storyboard (video_qa.py). With crossfades a scene is on screen for its
+    # hold; without them each clip is its hold (or an equal share).
+    try:
+        import json as _json
+
+        if holds:
+            lengths = holds
+        else:
+            share = max(2.5 * scene_count, _audio_duration(audio_path)) / scene_count
+            lengths = [share] * scene_count
+        starts, at = [], 0.0
+        for length in lengths:
+            starts.append(round(at, 2))
+            at += length
+        (run_dir / "scene_timings.json").write_text(
+            _json.dumps({"starts": starts, "lengths": [round(x, 2) for x in lengths], "transition": transition}),
+            encoding="utf-8")
+    except Exception as exc:
+        print(f"[video] scene timings not saved: {exc}")
 
     scene_files = []
     for index, scene in enumerate(lesson.scenes, start=1):

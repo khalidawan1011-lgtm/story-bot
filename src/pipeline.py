@@ -434,7 +434,7 @@ def run_pipeline(
     except ThumbnailNotReady as exc:
         thumbnail_problem = str(exc)
         print(f"[thumbnail] not ready: {thumbnail_problem}")
-    metadata = build_metadata(lesson, channel, content_type=content_type)
+    metadata = build_metadata(lesson, channel, content_type=content_type, run_dir=run_dir)
     _append_image_credits(metadata, run_dir)
     from .end_screen import watch_next_block
 
@@ -448,7 +448,23 @@ def run_pipeline(
         if source:
             metadata["description"] = f"{metadata['description']}\n\nSource: Wikipedia — {source}"
 
-    approval_required = upload and quality_report["passed"] and not is_daily and approval_mode_enabled(channel_id)
+    # Video QA (video_qa.py): every check on the finished video. A critical
+    # failure blocks publishing; an uncertain claim waits for a person.
+    from .video import _audio_duration
+    from .video_qa import run_qa, save as save_qa, summary_line
+
+    try:
+        narration_seconds = sum(_audio_duration(p) for p in scene_audio_paths) or _audio_duration(audio_path)
+    except Exception:
+        narration_seconds = None
+    qa = run_qa(lesson, channel, content_type, video_path, run_dir, metadata, subtitle_path, narration_seconds)
+    qa_id = save_qa(qa, job_id)
+    if qa.verdict == "blocked":
+        quality_report = {**quality_report, "passed": False,
+                          "issues": [*quality_report.get("issues", []), summary_line(qa)]}
+
+    approval_required = upload and quality_report["passed"] and (
+        qa.verdict == "review" or (not is_daily and approval_mode_enabled(channel_id)))
     # There is no timed upload queue: a rendered video uploads straight away,
     # limited only by this channel's own daily budget. YouTube then keeps it
     # private until its scheduled publish time. The `queue` argument is kept so
@@ -621,6 +637,12 @@ def run_pipeline(
                 print(f"[social] {target} copy for Facebook: {facebook_title}")
         except Exception as exc:
             print(f"[social] second-language copy failed ({exc}); Facebook gets the original")
+    try:
+        from .video_qa import link_video
+
+        link_video(qa_id, int(video_db_id))
+    except Exception as exc:
+        print(f"[qa] report not linked to the video: {exc}")
     # Cross-posting follows the same rule as YouTube: a build-only run, a video
     # held for approval, or one that failed its checks is never posted anywhere.
     if upload and quality_report["passed"] and not approval_required \

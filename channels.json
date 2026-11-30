@@ -111,7 +111,8 @@
       ],
       "created_by": "factory",
       "created_at": "2026-11-10T06:52:47",
-      "thumbnail_style": "mystery"
+      "thumbnail_style": "mystery",
+      "verified_facts": true
     },
     {
       "id": "pondermals",

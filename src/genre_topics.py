@@ -597,65 +597,79 @@ def _complete_long_script(raw: dict, channel: Channel, user_prompt: str, scenes:
             "image_prompt": f"A clear visual scene about {topic}",
         }]
 
-    source = [dict(row) for row in rows]
-    while len(rows) < target:
-        if crime_fallback and len(rows) < len(crime_fallback):
-            rows.append(dict(crime_fallback[len(rows)]))
-            continue
-        base = source[len(rows) % len(source)]
-        number = len(rows) + 1
-        rows.append({
-            "label": f"Part {number}",
-            "line": (
-                f"As {topic} continues, this next moment builds on {base.get('line', '')} "
-                "We look at what changes, why it matters, and how it connects with the main idea before moving forward."
-            ),
-            "image_prompt": base.get("image_prompt") or f"A distinct scene illustrating {topic}, part {number}",
-        })
+    # No padding. This used to invent "Part N" scenes ("As X continues, this
+    # next moment builds on ...") and glue a stock sentence ("This moment adds
+    # useful context ...") to every short line, so every long video narrated
+    # the same filler 20 times. Short lines are now expanded by the writer with
+    # real detail about the subject, and a script that is still short stays
+    # short (Video QA then judges it) rather than being filled with filler.
     rows = rows[:target]
     if is_urdu(channel):
-        # The filler below is English; an Urdu video keeps the AI's own lines,
-        # even if that makes it a little shorter.
         raw["title"] = title
         raw["scenes"] = rows
         return raw
-
-    genre_tail = {
-        "kids": "Look closely at the details, think about what they teach us, and notice how this example connects to something we may see in everyday life.",
-        "crime": "This detail matters because it changes how the evidence, timeline, and witness accounts fit together, while reminding us to separate verified facts from assumptions.",
-        "horror": "The atmosphere grows more unsettling as small details gain meaning, adding tension without revealing everything too soon and guiding us toward the next discovery.",
-        "love": "This moment reveals more about the characters, their feelings, and the choices shaping their relationship, giving the story warmth and a natural emotional progression.",
-        "motivation": "The lesson becomes practical when we connect it to one clear action, a realistic challenge, and a small step that can be repeated consistently over time.",
-        "trending": "This part matters because it shows how the situation developed, who it affects, and what still remains unconfirmed, so viewers can follow the story without guesswork.",
-    }.get(channel.genre, "This moment adds useful context, explains why the detail matters, and connects it clearly to the next part of the story.")
-
+    short = [i for i, row in enumerate(rows) if len(str(row.get("line", "")).split()) < words_per_scene * 0.75]
+    if short:
+        rows = _expand_lines(rows, short, title, channel, words_per_scene)
     for index, row in enumerate(rows, start=1):
         line = " ".join(str(row.get("line", "")).split())
-        if len(line.split()) < words_per_scene:
-            line = f"{line} {genre_tail}"
-        if len(line.split()) < words_per_scene:
-            line += f" In part {index}, keep the central subject, {topic}, in mind as the explanation continues step by step."
-        # Cut only between sentences. Cutting at an exact word count used to leave
-        # lines such as "This detail matters because it changes how the." that the
-        # narrator then read out half-finished. The slack leaves room for one whole
-        # filler sentence on a short line.
         row["line"] = _whole_sentences(line, words_per_scene + _FILLER_SLACK_WORDS)
         row["label"] = str(row.get("label") or f"Part {index}")
         row["image_prompt"] = str(row.get("image_prompt") or f"A distinct visual scene about {topic}, part {index}")
 
-    total = sum(len(str(row["line"]).split()) for row in rows)
-    index = 0
-    while total < 720:
-        addition = f" This scene also reinforces the central idea of {topic} with a fresh, easy-to-follow detail for the viewer."
-        rows[index % len(rows)]["line"] += addition
-        total += len(addition.split())
-        index += 1
-
     raw["title"] = title
-    raw["intro"] = raw.get("intro") or f"Let us begin our complete look at {topic}."
-    raw["outro"] = raw.get("outro") or f"That completes our journey through {topic}."
+    if not raw.get("intro"):
+        raw.pop("intro", None)
+    if not raw.get("outro"):
+        raw.pop("outro", None)
     raw["scenes"] = rows
     return raw
+
+
+def _expand_lines(rows: list[dict], indexes: list[int], title: str, channel: Channel,
+                  words_per_scene: int) -> list[dict]:
+    """Ask the writer to lengthen the short scenes with concrete detail.
+
+    Each new line must stay on the same point, add real specifics and contain
+    no stock filler; a line that fails that keeps its original text."""
+    from .video_qa import TEMPLATE_PHRASES
+
+    listing = "\n".join(f'{i + 1}. {rows[i].get("line", "")}' for i in indexes)
+    context = "\n".join(f'{n + 1}. {row.get("line", "")}' for n, row in enumerate(rows))
+    prompt = (
+        f'You are editing the narration of a {channel.genre} video titled "{title}".\n'
+        f"Full script for context:\n{context}\n\n"
+        f"Rewrite ONLY these scenes so each is {words_per_scene - 5}-{words_per_scene + 5} words:\n{listing}\n\n"
+        "Rules: keep each scene's point and facts; add concrete, specific detail about this subject "
+        "(what happened, who, where, how, what it shows); do not invent names, dates or numbers that are "
+        "not already in the script; no generic sentences that could fit any video; do not repeat other "
+        "scenes; no greetings or calls to subscribe.\n"
+        'Return JSON only: {"scenes": [{"n": <scene number>, "line": "<new narration>"}]}'
+    )
+    try:
+        answer = _script_json(prompt)
+    except Exception as exc:
+        print(f"[script] could not lengthen short scenes ({exc}); keeping them as written")
+        return rows
+    rows = [dict(row) for row in rows]
+    changed = 0
+    for item in answer.get("scenes") or []:
+        try:
+            n = int(item.get("n")) - 1
+        except (TypeError, ValueError):
+            continue
+        line = " ".join(str(item.get("line") or "").split())
+        if n not in indexes or not line:
+            continue
+        low = line.lower()
+        if any(phrase in low for phrase in TEMPLATE_PHRASES):
+            continue
+        if len(line.split()) <= len(str(rows[n].get("line", "")).split()):
+            continue
+        rows[n]["line"] = line
+        changed += 1
+    print(f"[script] lengthened {changed}/{len(indexes)} short scenes with real detail")
+    return rows
 
 
 # A free model asked for 55 scenes in one answer wrote 24 (a 6-minute "15-minute"

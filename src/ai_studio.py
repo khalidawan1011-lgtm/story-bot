@@ -103,12 +103,13 @@ def _seeds(text: str) -> list[str]:
     return [x for x in dict.fromkeys(seeds) if len(x) > 3]
 
 
-def _data_block(summary: dict | None, demand: dict) -> tuple[str, dict]:
+def _data_block(summary: dict | None, demand: dict, titles: dict | None = None) -> tuple[str, dict]:
     """The real numbers for the prompt, and what was used (shown on the tab)."""
     used = {"analytics": summary is not None, "search_terms": [], "ctr": None, "keywords": demand, "notes": []}
     parts = []
     if summary:
-        lines = [f"- {v.get('video')}: {v.get('views')} views, {float(v.get('averageViewPercentage') or 0):.0f}% watched, "
+        titles = titles or {}
+        lines = [f"- {v.get('video')} \"{titles.get(v.get('video'), '')[:60]}\": {v.get('views')} views, {float(v.get('averageViewPercentage') or 0):.0f}% watched, "
                  f"{v.get('averageViewDuration')} s average, +{v.get('subscribersGained')} subs"
                  for v in summary.get("videos", [])[:20]]
         parts.append("YouTube Analytics, last 28 days, per video id:\n" + "\n".join(lines))
@@ -223,14 +224,15 @@ def seo_audit(channel) -> dict:
         summary = None
     seeds = list(getattr(channel, "keywords", ()) or ())[:6] or [str(getattr(channel, "genre", ""))]
     demand = keyword_demand(seeds, channel_language(channel))
-    data, used = _data_block(summary, demand)
+    data, used = _data_block(summary, demand, {v["id"]: v["title"] for v in videos})
     theirs = "\n".join(f"- {v['ratio']}x their usual | {v['views']} views | {v['title']}"
                        for v in overview(channel.id, 20)["videos"]) or "- (no competitors set)"
     result = _ai(
         f"{_SEO_RULES}\n\n{_channel_brief(channel)}\n\nOur latest videos (views so far):\n{ours}\n\n"
         f"Competitors' best recent videos (views per day against their usual):\n{theirs}\n\n{data}\n\n"
         "Audit this channel's YouTube SEO. Base every point on the numbers above and name them "
-        "(a video, a search term, a % watched); where a number is missing, say so instead of guessing. "
+        "(a video by its TITLE, a search term, a % watched); where a number is missing, say so instead "
+        "of guessing. Impressions and click-through rate are not available unless listed above. "
         "Return JSON only:\n"
         '{"score": <0-100>, "summary": "<3 sentences>", '
         '"strengths": ["..."], '

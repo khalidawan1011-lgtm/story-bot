@@ -251,15 +251,23 @@ def watch_runs() -> list[Finding]:
         return []
     import urllib.request
 
-    req = urllib.request.Request(f"https://api.github.com/repos/{repo}/actions/runs?per_page=6",
+    req = urllib.request.Request(f"https://api.github.com/repos/{repo}/actions/runs?per_page=12",
                                  headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"})
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             runs = json.loads(r.read()).get("workflow_runs", [])
     except Exception:
         return []
+    # Only the latest finished run of each workflow counts (a failure that a
+    # later run fixed is history), and the hand-run Telegram setup is expected
+    # to fail until the owner presses Start on the bot.
+    latest: dict[str, dict] = {}
+    for run in runs:
+        if run.get("status") == "completed" and run.get("name") not in latest:
+            latest[str(run.get("name"))] = run
     return [Finding(f"run:{run['id']}", "all", "health", "warn", f"GitHub run failed: {run['name']}",
-                    run.get("html_url", "")) for run in runs if run.get("conclusion") == "failure"]
+                    run.get("html_url", "")) for name, run in latest.items()
+            if run.get("conclusion") == "failure" and name != "Telegram connect"]
 
 
 def watch_videos(channel) -> list[Finding]:

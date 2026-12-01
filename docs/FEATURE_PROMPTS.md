@@ -212,3 +212,116 @@ stranger ignored, blocked refused, /status answers.
 - Dashboard: tabs in a left sidebar on wide screens; on top of each channel show its
   Gmail, quota project, uploads today / limit, connection and other platforms.
 ```
+
+---
+
+# Added later (13-18)
+
+## 13. Channel Guardian (an "AI human" that watches every channel)
+
+```
+Add a Channel Guardian that runs inside the scheduled job (after uploads) and from a
+"Check now" button, and looks at every channel like a person on duty. First read how
+this bot stores videos, runs, analytics and comments, and tell me what each watcher
+will read before writing code.
+Watchers, each producing findings (severity critical / warn / info, channel, title,
+detail, what was done), de-duplicated by a key so the same problem is one row that
+updates "last seen" and closes itself when it is gone:
+- Health: uploads paused by a quota/backoff, a login that stopped working.
+- Runs: the last scheduled runs failed (CI API with the run's own token).
+- Videos: blocked by QA, stuck "waiting to upload" over 2 days (retry the upload
+  once by itself), held for approval over 1 day (remind).
+- Thumbnails: YouTube shows a different picture than the stored card (set it again).
+- Analytics: a day with zero views, views down to under 40% of the usual, or a
+  spike (then add a follow-up topic about that video to the topic bank).
+- Comments: new comments only (the first run only records a baseline, at most 5 per
+  run), classified by the AI as question / praise / spam / abuse; draft a short,
+  true reply.
+- Competitors: a video doing 5x their usual within 3 days of publishing.
+Small, safe fixes are done alone and logged. Anything public or risky (reply to a
+comment, hide a comment as held for review, pause or resume uploads) becomes a
+pending action that the owner approves or rejects, on the dashboard or with
+Telegram buttons (callback g:approve:<id> / g:reject:<id>, owner's chat only).
+New warn/critical findings go to the phone once; a short daily report goes once a
+day in the evening. Dashboard tab "Guardian": waiting decisions first, open
+findings, resolved ones folded. Switch off with an env setting.
+Test with a fake YouTube and a fake Telegram: first run sends no old comments,
+a stuck video is retried, a spam comment asks before hiding, approve runs it once.
+```
+
+## 14. Thumbnail health check and automatic fix
+
+```
+Add a thumbnail health check for every public video of each channel: fetch what
+YouTube shows (sardefault.jpg for Shorts, mqdefault.jpg for long videos) and label
+it: OK, the auto frame YouTube picked (no custom card), a card of the wrong shape,
+a card with no picture (blank or nearly one colour), text cut off, or a different
+card than the one we stored. Save the result per video with a time.
+Fix: if we stored the card made for this video, set it again; otherwise design a
+new one in the channel's style from the video's current title and set it, only if it
+passes the card check and its shape fits the video. At most 3 fixes per channel per
+day in the scheduled job, plus a "Fix all" button. Show the health as a small table
+on the Thumbnail tab (picture, label, Fix button).
+```
+
+## 15. Why do competitor videos get views? (one-video analysis)
+
+```
+On the Competitors tab, under each competitor video add "Analyse". It reads the
+public data (title, description, tags, views, views per day vs that channel's usual,
+publish date, length) and the thumbnail image (send the image to a vision model)
+and returns: the hook (title + thumbnail together), the curiosity or emotion used,
+thumbnail layout (text words, colours, focus, faces present yes/no), the SEO
+(keywords in title / first lines / tags), length and timing, and 3 lessons we can
+use, plus 3 original title + hook ideas for our channel, each addable to the topic
+bank or made into a video with one click.
+Rules: never identify a real person from their face (describe only "a person"),
+never copy their title, lines or picture, hooks must be true. Use published_at for
+age, not a "3d ago" text. Keep the last analysis per video so a reload does not
+call the AI again.
+```
+
+## 16. Telegram setup when the PC's network blocks Telegram
+
+```
+Some owners' networks block api.telegram.org, so the dashboard's "Connect & test"
+cannot reach Telegram. Add a CI workflow (manual run) that restores the private
+settings, calls getMe, reads getUpdates for private chats (the owner pressed Start
+on their own bot) and sends that chat a test message that contains its chat ID.
+The CI log is public: print the bot name only, mask the chat ID (::add-mask::) and
+never print the token. Dashboard card: "Find my chat from CI" starts it; the owner
+reads the ID on the phone and pastes it; "Send to CI" updates the secret. If no
+message was found, say exactly: open YOUR bot (not BotFather), press Start, run again.
+```
+
+## 17. Simpler, automatic dashboard
+
+```
+Make the dashboard say what the bot does by itself instead of asking the owner:
+- Every platform's setup (YouTube, TikTok, Facebook, Analytics...) lives inside that
+  platform's own tab, not in a separate Setup menu; old links open that tab.
+- On the SEO, Thumbnail and Competitors tabs, each automatic job shows a
+  "Automatic" label with when it last ran and what it changed, and only a small
+  "now" button; remove long explanations and walls of text.
+- The SEO Expert picks topics by itself: once a week a channel audit, and each day
+  it adds its best new topic (with a first-line hook) to the topic bank, so the
+  owner does not have to choose. QA checks and fixes; the owner only approves held
+  videos.
+- Thumbnail Studio must not reload the whole page for each card: show progress and
+  the result in place.
+Check every tab on a wide and a phone-sized screen with screenshots.
+```
+
+## 18. Small fixes worth copying
+
+```
+- Animated hook over the opener: if the video starts with a preview/teaser, put the
+  animated hook title over that opener, not on the first scene behind it (and do not
+  also burn a static title there).
+- Year counter fallback: if no scene names a year, use the year in the title on
+  scene 2.
+- Keep the scene timings file when cleaning a run folder and in the CI artifact, so
+  chapters and QA can be built after a resumed run.
+- History channels with "verified facts" on must pick topics from their own genre
+  only (filter the source articles by genre before choosing).
+```

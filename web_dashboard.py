@@ -2827,7 +2827,6 @@ PAGE = r"""
   {% endmacro %}
   <nav class="section-nav" aria-label="Dashboard sections">
     <button type="button" data-section="overview" class="active">🏠 Overview</button>
-    <button type="button" data-section="setup">🛠 Setup</button>
     <button type="button" data-section="connections">🔗 Connections</button>
     <button type="button" data-section="create">🎬 Create Videos</button>
     <button type="button" data-section="analytics">📊 Analytics &amp; Queue</button>
@@ -3141,9 +3140,40 @@ PAGE = r"""
   </div>
 
   </section>
-  <section class="dash-section" id="section-setup">
-  <div class="section-head"><h2>Setup</h2><div class="muted">{{ch.name}}: daily time, language, Google Cloud project, YouTube login and GitHub</div></div>
-  <div class="card setup-card" id="yt-setup" style="margin-bottom:18px">
+  <section class="dash-section" id="section-connections">
+  <div class="section-head"><h2>Connections</h2><div class="muted">{{ch.name}}: kaun sa account juda hai aur kya khud post hota hai</div></div>
+  {{ connection_cards() }}
+  <div class="hint" style="margin:-6px 0 14px">Koi setting ya login badla? Connections &rarr; YouTube mein <b>Send to GitHub</b> dabayein, warna roz ka GitHub run purani settings se chalega.</div>
+  <div class="card">
+    <div class="row" style="justify-content:space-between"><div><strong>Platform settings</strong><div class="hint">Upar platform chunein. Yeh settings sirf {{ch.name}} ki hain. Keys/tokens isi PC par rehte hain aur dobara nazar nahi aate.</div></div><span class="scope">{{ch.name}} only</span></div>
+    <div class="platform-tabs">
+      <button type="button" data-platform="youtube" class="active">YouTube</button>
+      <button type="button" data-platform="facebook">Facebook Page</button>
+      <button type="button" data-platform="tiktok">TikTok</button>
+    </div>
+
+    <div class="platform-panel active" id="platform-youtube">
+      <div><strong>YouTube</strong> {% if setup.youtube %}<span class="chip" style="background:rgba(61,220,151,.18);color:var(--ok)">✅ Connected</span>{% else %}<span class="chip" style="color:#ff8a8a">❌ Setup required</span>{% endif %}</div>
+      <div class="tt-group">
+        <h4>Google OAuth (Cloud project)</h4>
+        {% if setup.project %}<div style="color:var(--ok)">✅ {{ch.name}} ka apna Google project hai: apna upload quota.</div>
+        {% elif api.youtube_project.shared_with %}<div style="color:var(--warn)">⚠️ Project in ke saath shared hai: {{ api.youtube_project.shared_with|join(', ') }}. Quota bhi shared.</div>
+        {% else %}<div style="color:#ff8a8a">❌ Google OAuth JSON abhi nahi lagi.</div>{% endif %}
+      </div>
+      <div class="tt-group">
+        <h4>YouTube channels jin par video jati hai</h4>
+        {% for a in accounts %}
+        <div class="row" style="justify-content:space-between;padding:6px 0;border-top:1px solid var(--line)">
+          <span>{{ '✅' if a.connected else '❌' }} <b>{{a.name}}</b> <span class="chip">{{a.id}}</span></span>
+          <span class="hint">{{ a.email or '' }} &middot; aaj {{a.used_today}} / {{a.limit}}</span>
+        </div>
+        {% else %}<div class="hint">Koi channel nahi.</div>{% endfor %}
+      </div>
+      <div class="row" style="margin-top:12px">
+        <a href="{{social.guides.youtube}}" target="_blank"><button class="ghost sm" type="button">YouTube API guide</button></a>
+      </div>
+      <div style="margin-top:14px">
+  <div class="card setup-card" id="yt-setup" style="margin:0">
     <strong>Setup for {{ch.name}}</strong>
     <div class="hint">Three steps. When all three are green, GitHub makes and uploads this channel's videos every day, even with this PC off.</div>
     <form method="post" action="/channel-slot" class="row slot-row">
@@ -3262,39 +3292,6 @@ PAGE = r"""
     </details>
     {% endif %}
   </div>
-  </section>
-  <section class="dash-section" id="section-connections">
-  <div class="section-head"><h2>Connections</h2><div class="muted">{{ch.name}}: kaun sa account juda hai aur kya khud post hota hai</div></div>
-  {{ connection_cards() }}
-  <div class="hint" style="margin:-6px 0 14px">Koi setting ya login badla? Overview &rarr; Setup mein <b>Send to GitHub</b> dabayein, warna roz ka GitHub run purani settings se chalega.</div>
-  <div class="card">
-    <div class="row" style="justify-content:space-between"><div><strong>Platform settings</strong><div class="hint">Upar platform chunein. Yeh settings sirf {{ch.name}} ki hain. Keys/tokens isi PC par rehte hain aur dobara nazar nahi aate.</div></div><span class="scope">{{ch.name}} only</span></div>
-    <div class="platform-tabs">
-      <button type="button" data-platform="youtube" class="active">YouTube</button>
-      <button type="button" data-platform="facebook">Facebook Page</button>
-      <button type="button" data-platform="tiktok">TikTok</button>
-    </div>
-
-    <div class="platform-panel active" id="platform-youtube">
-      <div><strong>YouTube</strong> {% if setup.youtube %}<span class="chip" style="background:rgba(61,220,151,.18);color:var(--ok)">✅ Connected</span>{% else %}<span class="chip" style="color:#ff8a8a">❌ Setup required</span>{% endif %}</div>
-      <div class="tt-group">
-        <h4>Google OAuth (Cloud project)</h4>
-        {% if setup.project %}<div style="color:var(--ok)">✅ {{ch.name}} ka apna Google project hai: apna upload quota.</div>
-        {% elif api.youtube_project.shared_with %}<div style="color:var(--warn)">⚠️ Project in ke saath shared hai: {{ api.youtube_project.shared_with|join(', ') }}. Quota bhi shared.</div>
-        {% else %}<div style="color:#ff8a8a">❌ Google OAuth JSON abhi nahi lagi.</div>{% endif %}
-      </div>
-      <div class="tt-group">
-        <h4>YouTube channels jin par video jati hai</h4>
-        {% for a in accounts %}
-        <div class="row" style="justify-content:space-between;padding:6px 0;border-top:1px solid var(--line)">
-          <span>{{ '✅' if a.connected else '❌' }} <b>{{a.name}}</b> <span class="chip">{{a.id}}</span></span>
-          <span class="hint">{{ a.email or '' }} &middot; aaj {{a.used_today}} / {{a.limit}}</span>
-        </div>
-        {% else %}<div class="hint">Koi channel nahi.</div>{% endfor %}
-      </div>
-      <div class="row" style="margin-top:12px">
-        <button type="button" class="{{ 'ghost' if setup.youtube and setup.project else 'green' }} sm" onclick="openSetup()">{{ 'Channels / login manage karein' if setup.youtube else 'Setup required →' }}</button>
-        <a href="{{social.guides.youtube}}" target="_blank"><button class="ghost sm" type="button">YouTube API guide</button></a>
       </div>
     </div>
 
@@ -4270,9 +4267,9 @@ function showPlatform(name){
 }
 document.querySelectorAll('.platform-tabs button').forEach(x=>x.addEventListener('click',()=>showPlatform(x.dataset.platform)));
 function openPlatform(name){showSection('connections');showPlatform(name);}
-function openSetup(){showSection('setup');const el=document.getElementById('yt-setup');if(el)el.scrollIntoView({behavior:'smooth',block:'start'});}
+function openSetup(){openPlatform('youtube');const el=document.getElementById('yt-setup');if(el)el.scrollIntoView({behavior:'smooth',block:'start'});}
 showPlatform(localStorage.getItem('storybot-platform')||'youtube');function showSection(name){
-  const valid=['overview','setup','connections','create','analytics','library','system','seo','thumbs','rivals','videoqa','botapi'];
+  const valid=['overview','connections','create','analytics','library','system','seo','thumbs','rivals','videoqa','botapi'];
   if(!valid.includes(name)) name='overview';
   document.querySelectorAll('.dash-section').forEach(x=>x.classList.toggle('active',x.id==='section-'+name));
   document.querySelectorAll('.section-nav button').forEach(x=>x.classList.toggle('active',x.dataset.section===name));

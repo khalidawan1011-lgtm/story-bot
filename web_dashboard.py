@@ -2563,6 +2563,18 @@ PAGE = r"""
   .guide-box{margin-top:14px;padding:12px 14px;border-radius:12px;background:#14192d;border:1px solid var(--line)}
   .conn-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:0 0 18px}.conn-card{border:1px solid var(--line);border-left:4px solid #59607a;border-radius:12px;padding:12px 14px;background:#161b2e;display:flex;flex-direction:column;gap:6px}.conn-card.ok{border-left-color:var(--ok)}.conn-card.warn{border-left-color:var(--warn)}.conn-card.bad{border-left-color:#ff6b6b}.conn-top{display:flex;justify-content:space-between;align-items:center;gap:8px}.conn-name{font-weight:700;font-size:15px}.conn-pill{font-size:12px;padding:2px 9px;border-radius:999px;background:#262d45;color:var(--muted)}.conn-card.ok .conn-pill{background:rgba(61,220,151,.16);color:var(--ok)}.conn-card.warn .conn-pill{background:rgba(245,197,107,.16);color:var(--warn)}.conn-card.bad .conn-pill{background:rgba(255,107,107,.16);color:#ff8a8a}.conn-who{font-size:13px;word-break:break-all}.conn-auto{font-size:12px;color:var(--muted);flex:1}.conn-card button{align-self:flex-start}.mode-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:12px 0}.mode-card{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:12px;padding:10px 12px;cursor:pointer;background:#161b2e}.mode-card:has(input:checked){border-color:#5b7cff;background:#1d2440}.mode-card input{margin-top:3px}.mode-card b{display:block}.mode-card small{color:var(--muted)}.tt-group{border:1px dashed var(--line);border-radius:12px;padding:12px;margin-top:10px}.tt-group h4{margin:0 0 8px}.targets{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 16px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#161b2e;font-size:13px}.tgt{padding:3px 10px;border-radius:999px;background:#262d45}.tgt.on{background:rgba(61,220,151,.14);color:var(--ok)}.tgt.off{color:var(--muted)}.guide-box summary{cursor:pointer;font-weight:700}.guide-box h4{margin:16px 0 2px;font-size:14px;color:var(--text,#e8ebff)}.guide-box code.copy{display:block;margin:4px 0 6px;padding:6px 8px;border-radius:8px;background:#0b0f1e;border:1px solid var(--line);white-space:pre-wrap;word-break:break-all;user-select:all}.guide-box kbd{padding:0 5px;border:1px solid var(--line);border-radius:4px;font-size:12px}.guide-box ol{margin:10px 0 4px;padding-left:20px;color:var(--muted);font-size:13px;line-height:1.55}
   .social-state{display:flex;gap:6px;flex-wrap:wrap;margin:7px 0}.social-state .chip.failed{color:var(--err)}.social-state .chip.submitted{color:var(--ok)}  @keyframes sectionIn{from{opacity:.45;transform:translateY(3px)}to{opacity:1;transform:none}}  @media(max-width:800px){.action-grid,.stats,.analytics-grid{grid-template-columns:1fr}.action-card.full{grid-column:auto}.channel-banner .only{margin-left:0}}
+  /* Wide screens: tabs in a fixed left sidebar, content uses the full width. */
+  @media(min-width:901px){
+    .wrap{max-width:none;padding:22px 32px 80px 276px}
+    .section-nav{position:fixed;left:0;top:85px;bottom:0;width:244px;flex-direction:column;gap:4px;
+      overflow-y:auto;overflow-x:hidden;margin:0;padding:18px 12px;border-width:0 1px 0 0;border-radius:0;
+      background:rgba(12,15,27,.97)}
+    .section-nav::before{content:"MENU";font-size:11px;letter-spacing:.12em;color:var(--muted);padding:0 14px 8px}
+    .section-nav button{width:100%;text-align:left;padding:11px 14px;border-radius:10px;font-size:14.5px}
+    .section-nav button:hover{background:#1a2036;color:#e8ebff}
+    .section-nav .nav-sep{height:1px;background:var(--line);margin:8px 6px}
+  }
+  @media(max-width:900px){.section-nav .nav-sep{display:none}}
 </style></head><body>
 <header><div class="logo">🎬</div><div>
   <h1>Story Bot STUDIO</h1>
@@ -2660,17 +2672,19 @@ PAGE = r"""
   </div>
   {% endmacro %}
   <nav class="section-nav" aria-label="Dashboard sections">
-    <button type="button" data-section="overview" class="active">Overview</button>
-    <button type="button" data-section="connections">Connections</button>
-    <button type="button" data-section="create">Create Videos</button>
-    <button type="button" data-section="analytics">Analytics &amp; Queue</button>
-    <button type="button" data-section="library">Video Library</button>
-    <button type="button" data-section="system">System</button>
-    <button type="button" data-section="seo">SEO Expert</button>
-    <button type="button" data-section="thumbs">Thumbnail Studio</button>
-    <button type="button" data-section="rivals">Competitors</button>
-    <button type="button" data-section="videoqa">Video QA</button>
-    <button type="button" data-section="botapi">Bot API</button>
+    <button type="button" data-section="overview" class="active">🏠 Overview</button>
+    <button type="button" data-section="connections">🔗 Connections</button>
+    <button type="button" data-section="create">🎬 Create Videos</button>
+    <button type="button" data-section="analytics">📊 Analytics &amp; Queue</button>
+    <button type="button" data-section="library">🗂 Video Library</button>
+    <button type="button" data-section="system">⚙️ System</button>
+    <div class="nav-sep"></div>
+    <button type="button" data-section="seo">🔎 SEO Expert</button>
+    <button type="button" data-section="thumbs">🖼 Thumbnail Studio</button>
+    <button type="button" data-section="rivals">🥊 Competitors</button>
+    <div class="nav-sep"></div>
+    <button type="button" data-section="videoqa">✅ Video QA</button>
+    <button type="button" data-section="botapi">🔑 Bot API</button>
   </nav>
 
   <section class="dash-section active" id="section-overview">

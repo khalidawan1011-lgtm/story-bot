@@ -436,6 +436,16 @@ def _scene_clip(scene: Scene, duration: float, output_path: Path, run_dir: Path,
 
     if not stock_video_enabled(channel):
         return None
+    # Scenes whose footage Video QA found unrelated are re-made with their own
+    # picture (video_qa.reedit_plan / pipeline re-edit).
+    try:
+        import json as _json
+
+        no_stock = set(_json.loads((run_dir / "no_stock_scenes.json").read_text(encoding="utf-8")))
+    except Exception:
+        no_stock = set()
+    if output_path.stem in no_stock:
+        return None
     clip_path = run_dir / f"clip_{output_path.stem}.mp4"
     if clip_path.exists() and clip_path.stat().st_size > 100_000:
         return clip_path

@@ -714,3 +714,26 @@ def decide(qa_id: int, decision: str, who: str = "dashboard", note: str = "") ->
         return f"QA #{qa_id}: {decision}d"
     finally:
         conn.close()
+
+
+# ------------------------------------------------------------------ re-edit
+
+REEDIT_LIMIT = 2
+
+
+def reedit_plan(report: Report) -> list[int] | None:
+    """Scene numbers to make again when a blocked video can be fixed by re-editing.
+
+    Only footage problems are fixed this way: those scenes are made again with
+    their own picture (drawn from the scene's line) instead of stock footage.
+    A video blocked for anything else (facts, script, render) returns None."""
+    if report.verdict != "blocked":
+        return None
+    blocking = [i for i in report.issues if i.severity == "critical"]
+    if any(i.check != "storyboard" for i in blocking):
+        return None
+    majors = [i for i in report.issues if i.severity == "major" and i.check not in ("storyboard",)]
+    if len(majors) >= 4:
+        return None
+    scenes = sorted({i.scene for i in report.issues if i.check == "storyboard" and i.scene})
+    return scenes or None

@@ -464,6 +464,32 @@ def run_pipeline(
         narration_seconds = None
     qa = run_qa(lesson, channel, content_type, video_path, run_dir, metadata, subtitle_path, narration_seconds)
     qa_id = save_qa(qa, job_id)
+    # Re-edit instead of giving up: when only the footage failed, those scenes
+    # are made again with their own picture and the video is checked again
+    # (at most video_qa.REEDIT_LIMIT times). Voice and the other scenes are kept.
+    if qa.verdict == "blocked":
+        from .video_qa import REEDIT_LIMIT, reedit_plan
+
+        scenes = reedit_plan(qa)
+        state_file = run_dir / "reedit.json"
+        try:
+            state = json.loads(state_file.read_text(encoding="utf-8"))
+        except Exception:
+            state = {"attempts": 0, "no_stock": []}
+        if scenes and state["attempts"] < REEDIT_LIMIT:
+            stems = [f"scene_{n:02}" for n in scenes]
+            state["attempts"] += 1
+            state["no_stock"] = sorted(set(state["no_stock"]) | set(stems))
+            state_file.write_text(json.dumps(state), encoding="utf-8")
+            (run_dir / "no_stock_scenes.json").write_text(json.dumps(state["no_stock"]), encoding="utf-8")
+            for stem in stems:
+                for leftover in [run_dir / f"{stem}.mp4", run_dir / "motion" / f"{stem}.done",
+                                 *run_dir.glob(f"clip_{stem}*")]:
+                    leftover.unlink(missing_ok=True)
+            print(f"[qa] re-edit {state['attempts']}/{REEDIT_LIMIT}: scenes {', '.join(map(str, scenes))} "
+                  "get their own pictures instead of unrelated footage")
+            return run_pipeline(lesson, upload=upload, channel=channel, content_type=content_type,
+                                queue=queue, resume_run_dir=run_dir, is_daily=is_daily)
     if qa.verdict == "blocked":
         quality_report = {**quality_report, "passed": False,
                           "issues": [*quality_report.get("issues", []), summary_line(qa)]}

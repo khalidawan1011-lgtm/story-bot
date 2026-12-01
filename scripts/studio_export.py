@@ -4,8 +4,8 @@ YouTube's API quota allows about five uploads a day per project; the website
 has no such quota. Run on GitHub (studio-export workflow): for every video of
 the channel still waiting to upload, this gets its files back from the kept
 artifacts, writes the exact title / description / tags the bot would have used
-and a suggested schedule time, and marks the video "studio_manual" so the bot
-never uploads it as well.
+and a suggested schedule time. The videos are listed in data/studio_manual.json,
+which makes the bot skip them (pending_uploads.studio_manual_ids).
 
     python scripts/studio_export.py --channel pondermals --out studio
 """
@@ -47,25 +47,29 @@ def _slots(count: int):
         day += timedelta(days=1)
 
 
-def _restore_latest() -> None:
-    """Unpack the newest kept-videos artifact once (each restore_run_files call
-    would download the whole ~800 MB artifact again)."""
+def _restore(jobs: set[str]) -> None:
+    """Unpack the kept-videos artifacts, newest first, until every wanted run
+    folder is back (each restore_run_files call would download a whole
+    ~800 MB artifact again)."""
     import io
     import zipfile
 
+    missing = {job for job in jobs if not (settings.root / "runs" / job / "video.mp4").exists()}
     artifacts = json.loads(github("actions/artifacts?per_page=100")).get("artifacts", [])
     for artifact in sorted(artifacts, key=lambda a: a["created_at"], reverse=True):
+        if not missing:
+            return
         if artifact.get("expired") or not artifact["name"].startswith("videos-"):
             continue
         with zipfile.ZipFile(io.BytesIO(github(artifact["archive_download_url"]))) as bundle:
             for name in bundle.namelist():
                 parts = Path(name).parts
-                if len(parts) >= 2 and parts[-1] in KEPT_FILES:
+                if len(parts) >= 2 and parts[-2] in missing and parts[-1] in KEPT_FILES:
                     target = settings.root / "runs" / parts[-2] / parts[-1]
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_bytes(bundle.read(name))
-        print(f"unpacked {artifact['name']}")
-        return
+        missing = {job for job in missing if not (settings.root / "runs" / job / "video.mp4").exists()}
+        print(f"unpacked {artifact['name']}; still missing {len(missing)}")
 
 
 def main() -> int:
@@ -79,12 +83,13 @@ def main() -> int:
 
     conn = sqlite3.connect(settings.db_path)
     conn.row_factory = sqlite3.Row
+    from src.pending_uploads import studio_manual_ids
+
+    ids = sorted(studio_manual_ids(channel.id))
     rows = conn.execute(
-        "SELECT * FROM videos WHERE channel = ? AND status = 'daily_upload_pending' AND hidden_at IS NULL ORDER BY id",
-        (channel.id,)).fetchall()
-    print(f"{channel.id}: {len(rows)} waiting video(s)")
-    if rows:
-        _restore_latest()
+        f"SELECT * FROM videos WHERE id IN ({','.join('?' * len(ids)) or 'NULL'}) ORDER BY id", ids).fetchall()
+    print(f"{channel.id}: {len(rows)} video(s) for Studio")
+    _restore({Path(str(row["video_path"])).parent.name for row in rows})
     exported = []
     slots = _slots(len(rows))
     for row in rows:
@@ -114,13 +119,8 @@ def main() -> int:
             f"DESCRIPTION:\n{meta['description']}\n\n"
             f"TAGS (paste in 'Tags', comma separated):\n{', '.join(tags)}\n",
             encoding="utf-8")
-        conn.execute(
-            "UPDATE videos SET status = 'studio_manual', error = ? WHERE id = ?",
-            (f"Handed to the owner for a YouTube Studio upload, scheduled {when.isoformat()} "
-             f"(the bot will not upload it). Package {folder.name}.", row["id"]))
         exported.append(folder.name)
         print(f"#{row['id']}: {folder.name} -> {local:%d %b %I:%M %p} PKT  {meta['title']}")
-    conn.commit()
     conn.close()
     (out / "list.json").write_text(json.dumps(exported), encoding="utf-8")
     print(f"exported {len(exported)}")

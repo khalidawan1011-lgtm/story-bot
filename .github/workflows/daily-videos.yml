@@ -204,6 +204,15 @@ jobs:
         continue-on-error: true
         run: python -m src.cli autopilot
 
+      # Channel Guardian: looks at runs, videos, thumbnails, analytics, comments
+      # and competitors; fixes small things, asks on the phone about big ones.
+      - name: Channel Guardian
+        if: always()
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python -m src.cli guardian
+
       - name: Report
         if: always()
         run: python -m src.cli quota-status

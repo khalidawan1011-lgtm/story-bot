@@ -86,6 +86,7 @@ def main() -> None:
     audit.add_argument("--days", default="7", help="How many days of uploads to check.")
     audit.add_argument("--fix", default="true", help="false = only report, change nothing.")
     audit.add_argument("--channel", default="", help="Only this channel id (blank = all).")
+    sub.add_parser("guardian", help="Channel Guardian: watch every channel, fix small things, ask about big ones.")
     sub.add_parser("telegram", help="Act on the owner's Telegram presses (Approve / Reject, /status).")
     sub.add_parser("autopilot", help="SEO and thumbnails on every channel by themselves (once a day).")
     qa_list = sub.add_parser("qa-list", help="Video QA reports: verdict, problems and what to fix.")
@@ -380,6 +381,11 @@ def main() -> None:
             used = f" -> ours: {v['our_title']}" if v["our_title"] else (" (reserved)" if v["used_at"] else "")
             print(f"  {v['ratio']:>5.1f}x  {v['views']:>9,} views  {'Short' if v['short'] else 'long '}  "
                   f"[{v['competitor_name']}] {v['title'][:70]}{used}")
+        return
+    elif args.command == "guardian":
+        from .guardian import run as guardian_run
+        for note in guardian_run():
+            print(note)
         return
     elif args.command == "telegram":
         from .telegram_commands import process

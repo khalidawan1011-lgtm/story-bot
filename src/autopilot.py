@@ -163,6 +163,29 @@ def run_channel(channel) -> list[str]:
                 _log(channel.id, "seo", video["id"], video["title"], f"skipped: {str(exc)[:200]}")
                 notes.append(f"[autopilot] {channel.id}: SEO skipped on {video['id']}: {str(exc)[:150]}")
 
+    if switch["seo"]:
+        # The SEO Expert picks the topics too: a fresh audit once a week, and its
+        # best unused topic goes into the topic bank every day (no clicking).
+        try:
+            audits = ai_studio.latest(channel.id, "seo_audit")
+            stale = not audits or (datetime.now(timezone.utc) - datetime.fromisoformat(
+                audits[0]["created_at"])).days >= 7
+            if stale:
+                ai_studio.seo_audit(channel)
+                audits = ai_studio.latest(channel.id, "seo_audit")
+                notes.append(f"[autopilot] {channel.id}: weekly SEO audit done")
+            if audits and _done_today(channel.id, "topic") == 0:
+                used = {r["title"] for r in recent_log(channel.id, 500) if r["kind"] == "topic"}
+                topic = next((t for t in audits[0]["result"].get("topics") or [] if t.get("title") not in used), None)
+                if topic:
+                    from .genre_topics import generate_from_prompt
+
+                    key = generate_from_prompt(channel, f"{topic['title']}. Open with this hook: {topic.get('hook', '')}")
+                    _log(channel.id, "topic", key, topic["title"], f"SEO topic added to the bank: {key}")
+                    notes.append(f"[autopilot] {channel.id}: SEO topic added -> {topic['title']}")
+        except Exception as exc:
+            notes.append(f"[autopilot] {channel.id}: SEO topics skipped: {str(exc)[:150]}")
+
     if switch["thumbnails"] and getattr(channel, "thumbnail_style", "") in ai_studio.EDITABLE:
         from .pending_uploads import thumbnail_upload_allowed
 

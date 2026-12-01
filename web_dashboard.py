@@ -374,6 +374,7 @@ def home():
         github=github_identity.identity(),
         bot_api=_bot_api_view(),
         qa=_qa_view(),
+        guardian=_guardian_view(),
         phone=_phone_view(),
         studio=_studio_view(ch),
         stats={"topics": len(topics), "videos": len(vids), "uploaded": uploaded,
@@ -407,6 +408,56 @@ def _qa_view() -> dict:
         github = video_qa.recent(40, db_path=_QA_GITHUB_DB)
         fetched = datetime.fromtimestamp(_QA_GITHUB_DB.stat().st_mtime).strftime("%d %b %H:%M")
     return {"local": video_qa.recent(40), "github": github, "github_fetched": fetched, "repo": _github_repo()}
+
+
+def _guardian_view() -> dict:
+    """This PC's Guardian, and the GitHub runs' Guardian (from the loaded GitHub state)."""
+    from src import guardian
+
+    view = {"local_findings": [], "local_actions": [], "gh_findings": [], "gh_actions": []}
+    try:
+        view["local_findings"] = guardian.findings(40)
+        view["local_actions"] = guardian.pending_actions(20)
+    except Exception:
+        pass
+    if _QA_GITHUB_DB.exists():
+        import sqlite3 as _sq
+
+        conn = _sq.connect(_QA_GITHUB_DB)
+        conn.row_factory = _sq.Row
+        try:
+            view["gh_findings"] = [dict(r) for r in conn.execute(
+                """SELECT * FROM guardian_findings ORDER BY (status = 'open') DESC,
+                   CASE severity WHEN 'critical' THEN 0 WHEN 'warn' THEN 1 ELSE 2 END, last_seen DESC LIMIT 40""")]
+            view["gh_actions"] = [dict(r) for r in conn.execute(
+                "SELECT * FROM guardian_actions ORDER BY (status = 'pending') DESC, id DESC LIMIT 20")]
+        except _sq.OperationalError:
+            pass
+        finally:
+            conn.close()
+    return view
+
+
+@app.post("/guardian/run")
+def guardian_run_route():
+    from src import guardian
+
+    ch = current_channel()
+    start_job("[all] Channel Guardian", lambda: " | ".join(guardian.run())[:900])
+    flash("Guardian is looking at every channel; refresh this tab when the job is done.", "ok")
+    return redirect(url_for("home", channel=ch.id, _anchor="guardian"))
+
+
+@app.post("/guardian/decide")
+def guardian_decide_route():
+    from src import guardian
+
+    ch = current_channel()
+    action_id = request.form.get("id", "")
+    decision = request.form.get("decision", "")
+    if action_id.isdigit() and decision in ("approve", "reject"):
+        flash(guardian.decide(int(action_id), decision, who="dashboard"), "ok")
+    return redirect(url_for("home", channel=ch.id, _anchor="guardian"))
 
 
 @app.post("/qa/refresh-github")
@@ -2988,6 +3039,7 @@ PAGE = r"""
     <button type="button" data-section="thumbs">🖼 Thumbnail Studio</button>
     <button type="button" data-section="rivals">🥊 Competitors</button>
     <div class="nav-sep"></div>
+    <button type="button" data-section="guardian">🛡 Guardian</button>
     <button type="button" data-section="videoqa">✅ Video QA</button>
     <button type="button" data-section="botapi">🔑 Bot API</button>
   </nav>
@@ -4006,7 +4058,7 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
       <div class="st-step"><b>{{loop.index}}. {{p.issue}}</b><div>{{p.fix}}</div></div>{% endfor %}</div>
     {% endif %}
     {% if a.topics %}
-    <div style="margin-top:14px"><b>Agle topics</b> <span class="hint">(log jo search kar rahe hain aur competitors par jo chal raha hai)</span></div>
+    <div style="margin-top:14px"><b>Agle topics</b> <span class="hint">🤖 autopilot roz in mein se ek khud topic list mein daalta hai; audit bhi har hafte khud chalta hai</span></div>
     <div class="st-steps">{% for t in a.topics[:6] %}
       <form method="post" action="/studio/topic-add" class="st-step">
         <input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="topic" value="{{t.title}}"><input type="hidden" name="hook" value="{{t.hook}}"><input type="hidden" name="anchor" value="seo">
@@ -4036,7 +4088,8 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
       <span class="st-badge {{v.state}}">{{v.state_label}}</span>
       <div class="row" style="gap:6px">
         <a href="/?channel={{ch.id}}&vid={{v.id}}#seo"><button class="ghost sm" type="button">Dekho</button></a>
-        {% if v.privacy == 'public' and v.state != 'measuring' %}<form method="post" action="/studio/seo-auto" onsubmit="return confirm('Naya title, tags aur description seedha YouTube par lagayein?')"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="vid" value="{{v.id}}"><button class="{{ 'green' if v.state == 'weak' else 'ghost' }} sm" type="submit">⚡ Optimize</button></form>{% endif %}
+        {% if v.state == 'weak' %}<span class="hint" style="font-size:12px">🤖 Autopilot khud theek karega</span>{% endif %}
+        {% if v.privacy == 'public' and v.state != 'measuring' %}<form method="post" action="/studio/seo-auto" onsubmit="return confirm('Abhi naya title, tags aur description YouTube par lagayein?')" title="Intezar nahi karna? Abhi optimize karo"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="vid" value="{{v.id}}"><button class="ghost sm" type="submit" style="font-size:11px;padding:3px 8px">abhi</button></form>{% endif %}
       </div>
     </div>{% else %}<div class="muted">Videos load nahi huin.</div>{% endfor %}
   </div>
@@ -4079,10 +4132,10 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
   <div class="card" style="margin-bottom:14px">
     <div class="row" style="justify-content:space-between;gap:12px">
       <div><span class="st-big" style="color:{{ 'var(--ok)' if not bad else 'var(--warn)' }}">{{ bad|length }}</span> <b>thumbnail theek karne hain</b>
-        <div class="hint">{% if studio.health %}{{ studio.health|length }} videos check huin · {{ (studio.health|map(attribute='checked_at')|max)[:16].replace('T',' ') }}{% else %}Abhi check nahi hua{% endif %} · roz autopilot bhi khud check aur theek karta hai</div></div>
+        <div class="hint">{% if studio.health %}{{ studio.health|length }} videos check huin · {{ (studio.health|map(attribute='checked_at')|max)[:16].replace('T',' ') }}{% else %}Abhi check nahi hua{% endif %} · 🤖 Guardian har ~2 ghante khud check karta hai aur saved card wapas lagata hai; naya design autopilot roz khud banata hai. Aap ko kuch dabana nahi.</div></div>
       <div class="row" style="gap:8px">
         <form method="post" action="/studio/thumbs-check"><input type="hidden" name="channel" value="{{ch.id}}"><button class="ghost sm" type="submit">🔍 Sab check karo</button></form>
-        <form method="post" action="/studio/thumbs-fix" onsubmit="return confirm('Saare ghalat thumbnails theek karein?')"><input type="hidden" name="channel" value="{{ch.id}}"><button class="green sm" type="submit" {{ '' if bad else 'disabled' }}>🛠 Sab theek karo</button></form>
+        <form method="post" action="/studio/thumbs-fix" onsubmit="return confirm('Saare ghalat thumbnails theek karein?')"><input type="hidden" name="channel" value="{{ch.id}}"><button class="ghost sm" type="submit" {{ '' if bad else 'disabled' }}>🛠 Abhi sab theek karo</button></form>
       </div>
     </div>
     <div class="hint" style="margin-top:6px">Theek karna: bot ka save kiya hua card dobara lagta hai; woh na ho to SEO Expert ke title se naya card banta hai (Cloudflare ki 1 tasveer).</div>
@@ -4094,7 +4147,8 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
       <div style="flex:1;min-width:0"><b>{{h.title}}</b><div class="muted" style="font-size:12px">{{ 'Short' if h.short else 'Long' }}{% if h.note %} · {{h.note}}{% endif %}</div></div>
       <span class="st-badge {{h.state}}">{{h.label}}</span>
       <div class="row" style="gap:6px">
-        {% if h.problem %}<form method="post" action="/studio/thumbs-fix"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="vid" value="{{h.video_id}}"><button class="green sm" type="submit">Theek karo</button></form>{% endif %}
+        {% if h.problem %}<span class="hint" style="font-size:12px">🤖 Khud theek hoga</span>
+        <form method="post" action="/studio/thumbs-fix" title="Intezar nahi karna? Abhi theek karo"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="vid" value="{{h.video_id}}"><button class="ghost sm" type="submit" style="font-size:11px;padding:3px 8px">abhi</button></form>{% endif %}
         <a href="/?channel={{ch.id}}&vid={{h.video_id}}#thumbs"><button class="ghost sm" type="button">Naya design</button></a>
       </div>
     </div>{% else %}<div class="muted">"Sab check karo" dabayein: har video ka thumbnail YouTube se dekha jayega.</div>{% endfor %}
@@ -4130,7 +4184,7 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
   <div class="card" style="margin-bottom:14px">
     <div class="row" style="justify-content:space-between;gap:12px;align-items:flex-start">
       <div><b>Kaise kaam karta hai</b>
-        <div class="hint">1) Competitors ki pichle 30 din ki videos padhi jati hain. 2) Jo video un ke aam se kai guna zyada chali (<b>Nx</b>), us ka topic "garam" hai. 3) Roz ka GitHub run khud sab se garam topic par hamari apni video banata hai (un ke alfaaz, footage ya thumbnail kabhi copy nahi). Neeche kisi bhi topic par abhi bhi bana sakte hain, ya <b>🔍 Analyse</b> se dekhein us video mein kya kaam kar raha hai.</div></div>
+        <div class="hint">🤖 <b>Sab khud hota hai, aap ko kuch dabana nahi.</b> 1) Competitors ki pichle 30 din ki videos padhi jati hain. 2) Jo video un ke aam se kai guna zyada chali (<b>Nx</b>), us ka topic "garam" hai. 3) Roz ka GitHub run khud sab se garam topic par hamari apni video banata hai (un ke alfaaz, footage ya thumbnail kabhi copy nahi). Neeche kisi bhi topic par abhi bhi bana sakte hain, ya <b>🔍 Analyse</b> se dekhein us video mein kya kaam kar raha hai.</div></div>
       <form method="post" action="/studio/competitor-hooks"><input type="hidden" name="channel" value="{{ch.id}}"><button class="ghost sm" type="submit">Patterns ka tajziya</button></form>
     </div>
     <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:10px">{% for c in comp.channels %}
@@ -4177,7 +4231,8 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
       {% if v.our_title %}<div class="hint" style="font-size:12px">Hamari: {{v.our_title[:60]}}</div>{% endif %}
       <div class="row" style="gap:6px;margin-top:8px">
         <form method="post" action="/studio/competitor-analyse"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="video_id" value="{{v.video_id}}"><button class="ghost sm" type="submit">🔍 Analyse</button></form>
-        {% if v.state != 'made' %}<form method="post" action="/studio/competitor-make"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="video_id" value="{{v.video_id}}"><input type="hidden" name="kind" value="{{ 'short' if v.short else 'long' }}"><button class="green sm" type="submit">Behtar video banao</button></form>{% endif %}
+        {% if v.state == 'next' %}<span class="hint" style="font-size:12px">🤖 Roz ka run khud banayega</span>
+        <form method="post" action="/studio/competitor-make" title="Intezar nahi karna? Abhi PC par banao"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="video_id" value="{{v.video_id}}"><input type="hidden" name="kind" value="{{ 'short' if v.short else 'long' }}"><button class="ghost sm" type="submit" style="font-size:11px;padding:3px 8px">abhi</button></form>{% endif %}
       </div>
     </div>{% else %}<div class="muted">Upar competitors daalein aur "Save &amp; read" dabayein.</div>{% endfor %}</div>
 
@@ -4190,6 +4245,42 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
     <form method="post" action="/studio/topic-add" class="st-row"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="topic" value="{{o.title}}"><input type="hidden" name="hook" value="{{o.hook}}"><input type="hidden" name="anchor" value="rivals">
       <div style="flex:1"><b>{{o.title}}</b><div class="muted">"{{o.hook}}"</div></div><button class="ghost sm" type="submit">+ Topic</button></form>{% endfor %}
   </details>{% endif %}
+  </section>
+
+  <section class="dash-section" id="section-guardian">
+  <div class="section-head"><h2>🛡 Channel Guardian</h2><div class="muted">Har ~2 ghante har channel par nazar: chhote masle khud theek, bade faisle aap se</div></div>
+  {% macro g_block(rows, acts, where) %}
+    {% set waiting = acts|selectattr('status', 'equalto', 'pending')|list %}
+    {% if waiting %}<div class="card" style="margin-bottom:12px;border-color:var(--warn)"><b>🙋 Aap ka faisla chahiye ({{waiting|length}})</b>
+      {% for a in waiting %}<div class="st-row"><div style="flex:1;white-space:pre-line">{{a.channel}} · {{a.summary}}</div>
+        {% if where == 'local' %}<form method="post" action="/guardian/decide" class="row" style="gap:6px"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="id" value="{{a.id}}">
+          <button class="green sm" name="decision" value="approve">Approve</button><button class="ghost sm" name="decision" value="reject">Reject</button></form>
+        {% else %}<span class="hint">Telegram par Approve / Reject</span>{% endif %}</div>{% endfor %}</div>{% endif %}
+    {% set open = rows|selectattr('status', 'equalto', 'open')|list %}
+    <div class="card" style="margin-bottom:12px">
+      {% for f in open %}<div class="st-row">
+        <span class="st-badge {{ 'frame' if f.severity == 'critical' else ('shelf_frame' if f.severity == 'warn' else '') }}">{{ {'critical':'🔴 critical','warn':'🟠 dhyan','info':'ℹ️ khabar'}.get(f.severity, f.severity) }}</span>
+        <div style="flex:1;min-width:0"><b>{{f.channel}} · {{f.title}}</b>{% if f.detail %}<div class="muted" style="font-size:12px">{{f.detail[:200]}}</div>{% endif %}
+          {% if f.done %}<div style="font-size:12px;color:var(--ok)">✔ {{f.done[:160]}}</div>{% endif %}</div>
+        <span class="muted" style="font-size:12px">{{f.last_seen[:16].replace('T',' ')}}</span></div>
+      {% else %}<div class="muted">✅ Sab theek. Koi khula masla nahi.</div>{% endfor %}
+      {% set closed = rows|selectattr('status', 'equalto', 'resolved')|list %}
+      {% if closed %}<details class="st-more"><summary>Hal ho chuke ({{closed|length}})</summary>{% for f in closed %}<div class="muted" style="font-size:12px;padding:3px 0">✓ {{f.channel}} · {{f.title[:90]}}</div>{% endfor %}</details>{% endif %}
+    </div>
+  {% endmacro %}
+  <div class="card" style="margin-bottom:14px">
+    <div class="row" style="justify-content:space-between;gap:12px">
+      <div class="hint" style="max-width:900px">Dekhta hai: bot ki sehat (runs, login, quota), ruki ya phansi videos, thumbnails, Analytics (views girna ya achanak badhna), naye comments, aur competitors ke hit. <b>Khud karta hai:</b> phansi upload dobara, saved thumbnail wapas, chalti video par follow-up topic. <b>Aap se poochta hai:</b> comment ka jawab, spam chhupana, uploads rokna. Roz shaam 8 baje Telegram par report.</div>
+      <div class="row" style="gap:8px">
+        <form method="post" action="/qa/refresh-github"><input type="hidden" name="channel" value="{{ch.id}}"><button class="ghost sm" type="submit">GitHub ka haal load karo</button></form>
+        <form method="post" action="/guardian/run"><input type="hidden" name="channel" value="{{ch.id}}"><button class="green sm" type="submit">Abhi check karo</button></form>
+      </div>
+    </div>
+  </div>
+  <h3>☁️ GitHub runs (roz ka asal kaam)</h3>
+  {{ g_block(guardian.gh_findings, guardian.gh_actions, 'github') }}
+  <h3>💻 Is PC par</h3>
+  {{ g_block(guardian.local_findings, guardian.local_actions, 'local') }}
   </section>
 
   <section class="dash-section" id="section-videoqa">
@@ -4433,7 +4524,7 @@ document.querySelectorAll('.platform-tabs button').forEach(x=>x.addEventListener
 function openPlatform(name){showSection('connections');showPlatform(name);}
 function openSetup(){openPlatform('youtube');const el=document.getElementById('yt-setup');if(el)el.scrollIntoView({behavior:'smooth',block:'start'});}
 showPlatform(localStorage.getItem('storybot-platform')||'youtube');function showSection(name){
-  const valid=['overview','connections','create','analytics','library','system','seo','thumbs','rivals','videoqa','botapi'];
+  const valid=['overview','connections','create','analytics','library','system','seo','thumbs','rivals','guardian','videoqa','botapi'];
   if(!valid.includes(name)) name='overview';
   document.querySelectorAll('.dash-section').forEach(x=>x.classList.toggle('active',x.id==='section-'+name));
   document.querySelectorAll('.section-nav button').forEach(x=>x.classList.toggle('active',x.dataset.section===name));

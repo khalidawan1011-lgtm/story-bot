@@ -86,6 +86,10 @@ def process() -> list[str]:
             answer = "Unknown button."
             if len(parts) == 3 and parts[0] == "qa" and parts[1] in ("approve", "reject") and parts[2].isdigit():
                 answer = _decide(int(parts[2]), parts[1])
+            elif len(parts) == 3 and parts[0] == "g" and parts[1] in ("approve", "reject") and parts[2].isdigit():
+                from .guardian import decide as guardian_decide
+
+                answer = guardian_decide(int(parts[2]), parts[1], who="telegram")
             try:
                 api("answerCallbackQuery", {"callback_query_id": callback["id"], "text": answer[:190]})
             except Exception:

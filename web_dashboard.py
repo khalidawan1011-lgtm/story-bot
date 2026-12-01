@@ -492,6 +492,7 @@ def _studio_view(ch) -> dict:
         "seo_video": seo_video[0] if seo_video else None,
         "variants": ai_studio.variants(ch.id, vid) if vid else [],
         "analytics_on": _analytics_on(ch), "changes": _seo_changes(ch.id),
+        "autopilot": _autopilot_view(ch),
         "editable": ai_studio.EDITABLE.get(str(getattr(ch, "thumbnail_style", "") or ""), []),
         "style": str(getattr(ch, "thumbnail_style", "") or ""),
     }
@@ -513,6 +514,26 @@ def _seo_changes(channel_id: str) -> list:
         return changes(channel_id)
     except Exception:
         return []
+
+
+def _autopilot_view(ch) -> dict:
+    try:
+        from src import autopilot
+
+        return {"switch": autopilot.enabled(ch), "log": autopilot.recent_log(ch.id, 20),
+                "seo_per_day": autopilot.SEO_PER_DAY, "thumbs_per_day": autopilot.THUMBS_PER_DAY}
+    except Exception:
+        return {"switch": {}, "log": []}
+
+
+@app.post("/studio/autopilot-run")
+def studio_autopilot_run():
+    from src import autopilot
+
+    ch = current_channel()
+    start_job(f"[{ch.id}] Autopilot", lambda: " | ".join(autopilot.run_channel(ch))[:900])
+    flash("Autopilot is working on this channel; see the log below when the job is done.", "ok")
+    return _back(ch, "seo")
 
 
 @app.post("/studio/seo-measure")
@@ -3789,6 +3810,22 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
       <button class="green sm" type="submit" style="margin-top:8px">Apply on YouTube</button>
     </form>{% endif %}
   </div>{% endif %}
+  {% set ap = studio.autopilot %}
+  <div class="card" style="margin-top:14px">
+    <form method="post" action="/studio/autopilot-run" class="row" style="justify-content:space-between">
+      <input type="hidden" name="channel" value="{{ch.id}}">
+      <div><strong>🤖 Autopilot</strong>
+        <span class="chip">SEO {{ 'ON' if ap.switch.seo else 'OFF' }}</span><span class="chip">Thumbnails {{ 'ON' if ap.switch.thumbnails else 'OFF' }}</span>
+        <div class="hint">Roz har channel par khud: 3 din se purani, kam chalne wali videos mein se {{ap.seo_per_day}} ka title/tags/description aur {{ap.thumbs_per_day}} ka thumbnail naya; 30 din tak wahi video dobara nahi chhedi jati; har badlaav ka nateeja neeche. Band karna ho to .env mein AUTOPILOT=off.</div></div>
+      <button class="ghost sm" type="submit">Run autopilot now</button>
+    </form>
+    {% if ap.log %}
+    <table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:.88em">
+      <tr class="muted" style="text-align:left"><th>When</th><th>What</th><th>Video</th><th>Result</th></tr>
+      {% for l in ap.log %}<tr style="border-top:1px solid var(--line,#333)"><td>{{l.at[:16].replace('T',' ')}}</td><td>{{l.kind}}</td>
+        <td><a href="https://www.youtube.com/watch?v={{l.video_id}}" target="_blank">{{l.title[:45]}}</a></td><td>{{l.result[:120]}}</td></tr>{% endfor %}
+    </table>{% endif %}
+  </div>
   <div class="card" style="margin-top:14px">
     <form method="post" action="/studio/seo-measure" class="row" style="justify-content:space-between">
       <input type="hidden" name="channel" value="{{ch.id}}">

@@ -316,6 +316,12 @@ def _clean_seo(result: dict, video: dict) -> dict:
             description += "\n" + line
     if hashtags and not any(h.lower() in description.lower() for h in hashtags):
         description += "\n\n" + " ".join(hashtags)
+    # Older descriptions carry the stock padding sentences of their scripts, and
+    # "keep every fact" made the writer keep them too. They are cut here.
+    from .lessons import _strip_filler
+
+    description = "\n".join(_strip_filler(line) if any(p in line.lower() for p in TEMPLATE_PHRASES) else line
+                            for line in description.splitlines())
     warnings = [p for p in TEMPLATE_PHRASES if p in description.lower()]
     return {"titles": titles, "best": min(int(result.get("best") or 0), max(0, len(titles) - 1)),
             "description": description[:4900], "tags": tags, "hashtags": hashtags,

@@ -173,6 +173,14 @@ jobs:
         continue-on-error: true
         run: python -m src.cli verify-thumbnails --days 7
 
+      # SEO Expert and Thumbnail Studio on autopilot: once a day per channel,
+      # the weakest older videos get new titles/tags/descriptions and one a new
+      # card; every change is measured a week later (src/autopilot.py).
+      - name: SEO and thumbnail autopilot
+        if: ${{ always() && env.UPLOAD != 'false' }}
+        continue-on-error: true
+        run: python -m src.cli autopilot
+
       - name: Report
         if: always()
         run: python -m src.cli quota-status

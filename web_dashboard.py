@@ -491,9 +491,40 @@ def _studio_view(ch) -> dict:
         "audit": audit[0] if audit else None, "hooks": hooks[0] if hooks else None,
         "seo_video": seo_video[0] if seo_video else None,
         "variants": ai_studio.variants(ch.id, vid) if vid else [],
+        "analytics_on": _analytics_on(ch), "changes": _seo_changes(ch.id),
         "editable": ai_studio.EDITABLE.get(str(getattr(ch, "thumbnail_style", "") or ""), []),
         "style": str(getattr(ch, "thumbnail_style", "") or ""),
     }
+
+
+def _analytics_on(ch) -> bool:
+    try:
+        from src.seo_data import connected
+
+        return connected(ch)
+    except Exception:
+        return False
+
+
+def _seo_changes(channel_id: str) -> list:
+    try:
+        from src.seo_data import changes
+
+        return changes(channel_id)
+    except Exception:
+        return []
+
+
+@app.post("/studio/seo-measure")
+def studio_seo_measure():
+    from src import ai_studio
+
+    ch = current_channel()
+    try:
+        flash(f"{ai_studio.measure_changes(ch)} change(s) measured (each needs 7 days after it was applied).", "ok")
+    except Exception as exc:
+        flash(f"Could not measure: {exc}", "error")
+    return _back(ch, "seo")
 
 
 def _back(ch, anchor: str, vid: str = ""):
@@ -2563,6 +2594,10 @@ PAGE = r"""
   .guide-box{margin-top:14px;padding:12px 14px;border-radius:12px;background:#14192d;border:1px solid var(--line)}
   .conn-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:0 0 18px}.conn-card{border:1px solid var(--line);border-left:4px solid #59607a;border-radius:12px;padding:12px 14px;background:#161b2e;display:flex;flex-direction:column;gap:6px}.conn-card.ok{border-left-color:var(--ok)}.conn-card.warn{border-left-color:var(--warn)}.conn-card.bad{border-left-color:#ff6b6b}.conn-top{display:flex;justify-content:space-between;align-items:center;gap:8px}.conn-name{font-weight:700;font-size:15px}.conn-pill{font-size:12px;padding:2px 9px;border-radius:999px;background:#262d45;color:var(--muted)}.conn-card.ok .conn-pill{background:rgba(61,220,151,.16);color:var(--ok)}.conn-card.warn .conn-pill{background:rgba(245,197,107,.16);color:var(--warn)}.conn-card.bad .conn-pill{background:rgba(255,107,107,.16);color:#ff8a8a}.conn-who{font-size:13px;word-break:break-all}.conn-auto{font-size:12px;color:var(--muted);flex:1}.conn-card button{align-self:flex-start}.mode-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:12px 0}.mode-card{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:12px;padding:10px 12px;cursor:pointer;background:#161b2e}.mode-card:has(input:checked){border-color:#5b7cff;background:#1d2440}.mode-card input{margin-top:3px}.mode-card b{display:block}.mode-card small{color:var(--muted)}.tt-group{border:1px dashed var(--line);border-radius:12px;padding:12px;margin-top:10px}.tt-group h4{margin:0 0 8px}.targets{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 16px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#161b2e;font-size:13px}.tgt{padding:3px 10px;border-radius:999px;background:#262d45}.tgt.on{background:rgba(61,220,151,.14);color:var(--ok)}.tgt.off{color:var(--muted)}.guide-box summary{cursor:pointer;font-weight:700}.guide-box h4{margin:16px 0 2px;font-size:14px;color:var(--text,#e8ebff)}.guide-box code.copy{display:block;margin:4px 0 6px;padding:6px 8px;border-radius:8px;background:#0b0f1e;border:1px solid var(--line);white-space:pre-wrap;word-break:break-all;user-select:all}.guide-box kbd{padding:0 5px;border:1px solid var(--line);border-radius:4px;font-size:12px}.guide-box ol{margin:10px 0 4px;padding-left:20px;color:var(--muted);font-size:13px;line-height:1.55}
   .social-state{display:flex;gap:6px;flex-wrap:wrap;margin:7px 0}.social-state .chip.failed{color:var(--err)}.social-state .chip.submitted{color:var(--ok)}  @keyframes sectionIn{from{opacity:.45;transform:translateY(3px)}to{opacity:1;transform:none}}  @media(max-width:800px){.action-grid,.stats,.analytics-grid{grid-template-columns:1fr}.action-card.full{grid-column:auto}.channel-banner .only{margin-left:0}}
+  .ch-details{margin-top:10px;display:flex;flex-direction:column;gap:5px;font-size:12.5px}
+  .ch-acc{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;background:rgba(10,12,22,.55);
+    border:1px solid var(--line);border-radius:10px;padding:6px 10px;width:fit-content;max-width:100%}
+  .ch-dot{width:8px;height:8px;border-radius:50%;display:inline-block}.ch-dot.on{background:var(--ok)}.ch-dot.off{background:var(--err,#e55)}
   /* Wide screens: tabs in a fixed left sidebar, content uses the full width. */
   @media(min-width:901px){
     .wrap{max-width:none;padding:22px 32px 80px 276px}
@@ -2602,6 +2637,24 @@ PAGE = r"""
           {% if me.subs is defined %}<span><b>{{me.subs_text}}</b> subscribers</span><span><b>{{me.videos_text}}</b> videos</span><span><b>{{me.views_text}}</b> views</span>{% else %}<span class="muted">Connect YouTube to show its picture and numbers</span>{% endif %}
         </div>
         <div style="margin-top:6px"><span class="chip" style="margin-left:0">{{ch.genre}}</span><span class="chip">{{'made-for-kids' if ch.made_for_kids else 'general'}}</span><span class="chip">{{ch.privacy}}</span><span class="chip">🎨 {{kit.styles.get(kit.style, kit.style)}}</span></div>
+        {# Who this channel is: its Gmail, the quota project, today's uploads and the other platforms. #}
+        <div class="ch-details">
+          {% for a in accounts %}
+          <div class="ch-acc">
+            <span class="ch-dot {{ 'on' if a.connected else 'off' }}"></span>
+            <b>{{a.name}}</b>{% if accounts|length > 1 %} <span class="muted">({{a.id}})</span>{% endif %}
+            <span title="YouTube channel Gmail">📧 {{a.email or 'Gmail not saved'}}</span>
+            <span title="Google Cloud project that pays the upload quota">☁️ {{a.project or 'no project'}}{% if a.project_email and a.project_email != a.email %} · {{a.project_email}}{% endif %}</span>
+            <span title="Uploads today / daily limit">⬆️ {{a.used_today}} / {{a.limit}} today</span>
+            <span>{{ 'Connected' if a.connected else 'Not connected' }}</span>
+          </div>
+          {% else %}<div class="ch-acc"><span class="ch-dot off"></span> Koi YouTube account connect nahi</div>{% endfor %}
+          <div class="ch-acc">
+            <span title="Facebook Page">📘 {{ social.facebook.verified_name if social.facebook.configured and social.facebook.verified_name else 'Facebook: not connected' }}{% if social.facebook.configured and social.facebook.auto_upload %} · auto{% endif %}</span>
+            <span title="TikTok">🎵 {{ ('TikTok: ' ~ (social.tiktok.verified_name or social.tiktok.zernio_username or social.tiktok.mode)) if social.tiktok.configured else 'TikTok: not connected' }}</span>
+            <span title="YouTube Analytics for the SEO Expert">📈 Analytics: {{ 'connected' if studio.analytics_on else 'not connected' }}</span>
+          </div>
+        </div>
       </div>
       {% if kit.palette %}<div class="ch-pal">{% for hex, name in kit.palette %}<i style="background:{{hex}}" title="{{hex}} {{name}}"></i>{% endfor %}</div>{% endif %}
       <span class="only">All buttons: {{ch.name}} only</span>
@@ -3660,6 +3713,18 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
   <section class="dash-section" id="section-seo">
   <div class="section-head"><h2>SEO Expert</h2><div class="muted">AI senior SEO expert: channel audit, keywords, topics, aur har video ke titles / description / tags</div></div>
   <div class="card" style="margin-bottom:14px">
+    <div class="row" style="justify-content:space-between;gap:12px">
+      <div><strong>Expert ka data</strong>
+        <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">
+          <span class="chip">{{ '✅ YouTube Analytics connected' if studio.analytics_on else '❌ YouTube Analytics not connected' }}</span>
+          <span class="chip">✅ YouTube search suggestions</span><span class="chip">✅ Competitors</span><span class="chip">🤖 Gemini Flash (strong)</span>
+        </div>
+        {% if not studio.analytics_on %}<div class="hint" style="margin-top:6px">Analytics ke bina expert ko watch time, retention, search terms aur CTR nahi dikhte. Ek dafa: Google Cloud mein <a href="https://console.cloud.google.com/apis/library/youtubeanalytics.googleapis.com" target="_blank">YouTube Analytics API</a> enable karein, phir yahan Connect dabayein aur {{ch.name}} wale Google account se ijazat dein.</div>{% endif %}
+      </div>
+      {% if not studio.analytics_on %}<form method="post" action="/analytics-connect"><input type="hidden" name="channel" value="{{ch.id}}"><button class="green sm" type="submit">Connect Analytics</button></form>{% endif %}
+    </div>
+  </div>
+  <div class="card" style="margin-bottom:14px">
     <form method="post" action="/studio/seo-audit" class="row" style="justify-content:space-between">
       <input type="hidden" name="channel" value="{{ch.id}}">
       <div><strong>Channel SEO audit</strong><div class="hint">Aap ki pichli videos ke views, tags aur competitors ki behtareen videos dekh kar: score, masle aur un ka hal, keywords, aur agle topics.</div></div>
@@ -3670,6 +3735,13 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
       <div style="font-size:2em;font-weight:700;color:{{ 'var(--ok)' if (a.score or 0) >= 70 else 'var(--warn)' }}">{{a.score}}<span class="muted" style="font-size:.45em">/100</span></div>
       <div>{{a.summary}}<div class="muted" style="font-size:.8em">{{studio.audit.created_at[:16].replace('T',' ')}} · {{a.videos_seen}} videos dekhi</div></div>
     </div>
+    {% set du = a.data_used or {} %}
+    {% if du %}<details style="margin-top:8px"><summary class="muted" style="cursor:pointer">Is audit mein istemaal hua data</summary>
+      <div class="hint">Analytics: {{ 'haan' if du.analytics else 'nahi (sirf public numbers)' }}{% if du.analytics %} · CTR: {{ 'API se mila' if du.ctr else 'API ne nahi diya' }}{% endif %}</div>
+      {% if du.search_terms %}<div style="margin-top:6px"><b>Log ye search kar ke aaye:</b> {% for t in du.search_terms %}<span class="chip">{{t[0]}} · {{t[1]}}</span> {% endfor %}</div>{% endif %}
+      {% if du.keywords %}<div style="margin-top:6px"><b>YouTube search suggestions:</b>{% for seed, found in du.keywords.items() %}<div class="muted" style="font-size:.88em">{{seed}} → {{found|join(' · ')}}</div>{% endfor %}</div>{% endif %}
+      {% for n in du.notes or [] %}<div class="muted" style="font-size:.85em">{{n}}</div>{% endfor %}
+    </details>{% endif %}
     {% if a.strengths %}<div style="margin-top:10px"><strong>Achha kya hai</strong><ul>{% for x in a.strengths %}<li>{{x}}</li>{% endfor %}</ul></div>{% endif %}
     {% if a.problems %}<strong>Masle aur hal</strong>
     <table style="width:100%;border-collapse:collapse;margin:6px 0 12px">{% for p in a.problems %}<tr style="border-top:1px solid var(--line,#333);vertical-align:top"><td style="width:28%"><b>{{p.issue}}</b></td><td class="muted" style="width:32%">{{p.why}}</td><td>{{p.fix}}</td></tr>{% endfor %}</table>{% endif %}
@@ -3694,6 +3766,15 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
       <button class="green sm" type="submit">{{ 'Write again' if studio.seo_video else 'Optimize this video' }}</button>
     </form>
     {% if studio.seo_video %}{% set r = studio.seo_video.result %}
+    {% set vd = r.data_used or {} %}
+    {% if vd %}<div class="card" style="padding:10px;margin:10px 0">
+      <b>Is video ka data</b>
+      {% if vd.analytics %}<div class="hint">{{vd.totals.views}} views · {{ '%.0f'|format((vd.totals.averageViewPercentage or 0)|float) }}% dekha gaya · {{vd.totals.averageViewDuration}} s average</div>
+        {% for d in vd.drops or [] %}<div class="muted" style="font-size:.88em">{{d.lost}}% log video ke {{d.at_percent}}% par chhod gaye</div>{% endfor %}
+        {% if vd.search_terms %}<div style="margin-top:4px">Searches: {% for t in vd.search_terms %}<span class="chip">{{t[0]}} · {{t[1]}}</span> {% endfor %}</div>{% endif %}
+      {% else %}<div class="hint">Analytics not connected: retention aur search terms nahi pata.</div>{% endif %}
+      {% if vd.keywords %}{% for seed, found in vd.keywords.items() %}<div class="muted" style="font-size:.85em">{{seed}} → {{found|join(' · ')}}</div>{% endfor %}{% endif %}
+    </div>{% endif %}
     {% if r.why %}<div class="hint" style="margin:10px 0">{{r.why}}</div>{% endif %}
     {% if r.warnings %}<div class="hint" style="color:var(--warn)">Filler phrases found in the new description: {{r.warnings|join(', ')}}</div>{% endif %}
     <form method="post" action="/studio/seo-apply" onsubmit="return confirm('Ye badlaav YouTube par lagayein?')">
@@ -3708,6 +3789,24 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
       <button class="green sm" type="submit" style="margin-top:8px">Apply on YouTube</button>
     </form>{% endif %}
   </div>{% endif %}
+  <div class="card" style="margin-top:14px">
+    <form method="post" action="/studio/seo-measure" class="row" style="justify-content:space-between">
+      <input type="hidden" name="channel" value="{{ch.id}}">
+      <div><strong>Badlaav aur un ka nateeja</strong><div class="hint">Har "Apply on YouTube" yahan likha jata hai. 7 din baad views per day ka muqabla badlaav se pehle ke 7 din se hota hai{% if not studio.analytics_on %} (Analytics ke bina "pehle" ka number sirf andaza: video ki poori umar ka average){% endif %}.</div></div>
+      <button class="ghost sm" type="submit">Check results</button>
+    </form>
+    {% if studio.changes %}
+    <table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:.9em">
+      <tr class="muted" style="text-align:left"><th>Date</th><th>Video</th><th>Changed</th><th>Before / day</th><th>After / day</th><th>Result</th></tr>
+      {% for c in studio.changes %}
+      <tr style="border-top:1px solid var(--line,#333)"><td>{{c.applied_at[:10]}}</td>
+        <td><a href="https://www.youtube.com/watch?v={{c.video_id}}" target="_blank">{{(c.new_title or c.old_title or c.video_id)[:50]}}</a>{% if c.old_title != c.new_title %}<div class="muted" style="font-size:.85em">pehle: {{c.old_title[:50]}}</div>{% endif %}</td>
+        <td>{{c.fields}}</td><td>{{ '%.1f'|format(c.before_per_day) if c.before_per_day is not none else '-' }}{% if c.before_source == 'estimate' %} <span class="muted">(andaza)</span>{% endif %}</td>
+        <td>{{ '%.1f'|format(c.after_per_day) if c.after_per_day is not none else 'wait 7 days' }}</td>
+        <td>{% if c.result == 'better' %}<span style="color:var(--ok)">⬆ better</span>{% elif c.result == 'worse' %}<span style="color:var(--err,#e55)">⬇ worse</span>{% elif c.result %}≈ same{% else %}<span class="muted">-</span>{% endif %}</td></tr>
+      {% endfor %}
+    </table>{% else %}<div class="muted" style="margin-top:6px">Abhi koi badlaav apply nahi hua.</div>{% endif %}
+  </div>
   </section>
 
   <section class="dash-section" id="section-thumbs">

@@ -33,3 +33,17 @@ description, tags) the analyst gives the hook patterns and why they work, title
 formulas, thumbnail text styles, gaps nobody covers, what underperforms, and
 original hooks and titles for us. Nothing of theirs is copied, and the hooks
 must be true (speculation framed as a question).
+
+## The data behind the SEO Expert (`src/seo_data.py`)
+
+- **YouTube Analytics** (once per channel: enable the YouTube Analytics API in
+  its Google Cloud project, then **Connect Analytics**): per video views, minutes
+  watched, average view duration and % watched; the search terms viewers typed on
+  YouTube; traffic sources; for one video its retention curve and where viewers
+  leave. Impressions and CTR are asked for and used when the API returns them.
+- **Keyword demand**: YouTube's own search suggestions for the channel's keywords
+  and each video's subject (free; shows what is searched, not how often).
+- **Model**: SEO asks Gemini Flash first, then the usual order.
+- **Before / after**: every *Apply on YouTube* is recorded; *Check results* compares
+  the video's views per day in the 7 days after with the 7 days before
+  (Analytics), or with its lifetime average when Analytics is not connected.

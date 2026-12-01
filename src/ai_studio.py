@@ -78,10 +78,61 @@ def latest(channel_id: str, kind: str, limit: int = 1, target: str | None = None
     return out
 
 
-def _ai(prompt: str) -> dict:
+# The SEO expert asks the stronger Gemini Flash first (more judgement, a little
+# slower); the usual model order follows if it is unavailable.
+SEO_MODELS = ["gemini-flash-latest"]
+
+
+def _ai(prompt: str, strong: bool = False) -> dict:
     from .genre_topics import _script_json
 
-    return _script_json(prompt)
+    return _script_json(prompt, prefer_models=SEO_MODELS if strong else None)
+
+
+def _seeds(text: str) -> list[str]:
+    """Search phrases to ask YouTube's suggestions about, from a title or keyword."""
+    core = re.sub(r"\s*[|:–—]\s.*$", "", str(text or "")).lower()
+    lead = {"why", "how", "what", "when", "where", "who", "do", "does", "did", "can", "could", "would",
+            "will", "is", "are", "was", "the", "a", "an"}
+    words = [w for w in re.findall(r"[a-z0-9']+", core) if w not in {"the", "a", "an", "of"}]
+    while words and words[0] in lead:     # "Why Tree Kangaroos ..." -> "tree kangaroos ..."
+        words.pop(0)
+    subject = " ".join(words[:2])
+    singular = subject[:-1] if subject.endswith("s") and not subject.endswith("ss") else ""
+    seeds = [subject, singular, " ".join(words[:3]), f"why {subject}" if subject else ""]
+    return [x for x in dict.fromkeys(seeds) if len(x) > 3]
+
+
+def _data_block(summary: dict | None, demand: dict) -> tuple[str, dict]:
+    """The real numbers for the prompt, and what was used (shown on the tab)."""
+    used = {"analytics": summary is not None, "search_terms": [], "ctr": None, "keywords": demand, "notes": []}
+    parts = []
+    if summary:
+        lines = [f"- {v.get('video')}: {v.get('views')} views, {float(v.get('averageViewPercentage') or 0):.0f}% watched, "
+                 f"{v.get('averageViewDuration')} s average, +{v.get('subscribersGained')} subs"
+                 for v in summary.get("videos", [])[:20]]
+        parts.append("YouTube Analytics, last 28 days, per video id:\n" + "\n".join(lines))
+        terms = [(t.get("insightTrafficSourceDetail"), t.get("views")) for t in summary.get("search_terms", [])]
+        used["search_terms"] = terms
+        if terms:
+            parts.append("What viewers searched on YouTube to find this channel (views):\n" +
+                         "\n".join(f"- {t} ({n})" for t, n in terms))
+        if summary.get("traffic"):
+            parts.append("Traffic sources (views): " + ", ".join(
+                f"{t.get('insightTrafficSourceType')} {t.get('views')}" for t in summary["traffic"]))
+        if summary.get("ctr"):
+            used["ctr"] = summary["ctr"]
+            parts.append("Impressions and click-through rate per video id:\n" + "\n".join(
+                f"- {r.get('video')}: {r.get('videoThumbnailImpressions')} impressions, "
+                f"{float(r.get('videoThumbnailImpressionsClickRate') or 0):.1f}% CTR" for r in summary["ctr"][:20]))
+        used["notes"] = summary.get("notes", [])
+    else:
+        parts.append("YouTube Analytics is not connected for this channel: no watch time, retention, "
+                     "search terms or CTR are known. Say which advice would change with that data.")
+    if demand:
+        parts.append("What people really type in YouTube search (autocomplete; shows demand, not volume):\n" +
+                     "\n".join(f"- '{seed}': " + "; ".join(found) for seed, found in demand.items()))
+    return "\n\n".join(parts), used
 
 
 def _channel_brief(channel) -> str:
@@ -159,15 +210,28 @@ def seo_audit(channel) -> dict:
     """Review the whole channel: what works, what to fix, keywords and next topics."""
     from .competitors import overview
 
+    from .language import channel_language
+    from .seo_data import analytics_summary, keyword_demand
+
     videos = our_videos(channel, 30)
-    ours = "\n".join(f"- {'Short' if v['short'] else 'Long '} | {v['views']} views | {len(v['tags'])} tags | "
-                     f"{v['title']}" for v in videos) or "- (no uploads yet)"
+    ours = "\n".join(f"- {v['id']} | {'Short' if v['short'] else 'Long '} | {v['views']} views | "
+                     f"{len(v['tags'])} tags | {v['title']}" for v in videos) or "- (no uploads yet)"
+    try:
+        summary = analytics_summary(channel)
+    except Exception as exc:
+        print(f"[seo] analytics unavailable: {exc}")
+        summary = None
+    seeds = list(getattr(channel, "keywords", ()) or ())[:6] or [str(getattr(channel, "genre", ""))]
+    demand = keyword_demand(seeds, channel_language(channel))
+    data, used = _data_block(summary, demand)
     theirs = "\n".join(f"- {v['ratio']}x their usual | {v['views']} views | {v['title']}"
                        for v in overview(channel.id, 20)["videos"]) or "- (no competitors set)"
     result = _ai(
         f"{_SEO_RULES}\n\n{_channel_brief(channel)}\n\nOur latest videos (views so far):\n{ours}\n\n"
-        f"Competitors' best recent videos (views per day against their usual):\n{theirs}\n\n"
-        "Audit this channel's YouTube SEO. Return JSON only:\n"
+        f"Competitors' best recent videos (views per day against their usual):\n{theirs}\n\n{data}\n\n"
+        "Audit this channel's YouTube SEO. Base every point on the numbers above and name them "
+        "(a video, a search term, a % watched); where a number is missing, say so instead of guessing. "
+        "Return JSON only:\n"
         '{"score": <0-100>, "summary": "<3 sentences>", '
         '"strengths": ["..."], '
         '"problems": [{"issue": "...", "why": "...", "fix": "..."}], '
@@ -175,24 +239,58 @@ def seo_audit(channel) -> dict:
         '"topics": [{"title": "<our original title>", "why": "<evidence from the data above>", '
         '"search_intent": "...", "hook": "<first spoken line>"}], '
         '"title_formulas": ["<pattern with an example>"]}\n'
-        "Give 5-8 problems, 10-15 keywords, 8 topics, 4 title formulas.")
+        "Give 5-8 problems, 10-15 keywords, 8 topics, 4 title formulas.", strong=True)
     result["videos_seen"] = len(videos)
+    result["data_used"] = used
     _save(channel.id, "seo_audit", result)
     return result
 
 
 def seo_for_video(channel, video_id: str) -> dict:
     """Title options, description, tags and hashtags for one of our videos."""
+    from .language import channel_language
+    from .seo_data import keyword_demand, video_insights
+
     video = _video(channel, video_id)
+    try:
+        insight = video_insights(channel, video_id)
+    except Exception as exc:
+        print(f"[seo] video analytics unavailable: {exc}")
+        insight = None
+    demand = keyword_demand(_seeds(video["title"]), channel_language(channel))
+    used = {"analytics": insight is not None, "keywords": demand,
+            "search_terms": [(t.get("insightTrafficSourceDetail"), t.get("views"))
+                             for t in (insight or {}).get("search_terms", [])],
+            "drops": (insight or {}).get("biggest_drops", []), "totals": (insight or {}).get("totals", {}),
+            "notes": (insight or {}).get("notes", [])}
+    facts = []
+    if insight:
+        t = used["totals"]
+        facts.append(f"Analytics: {t.get('views')} views, {float(t.get('averageViewPercentage') or 0):.0f}% watched "
+                     f"on average, {t.get('averageViewDuration')} s average.")
+        if used["drops"]:
+            facts.append("Biggest audience drops: " + ", ".join(
+                f"{d['lost']}% leave at {d['at_percent']}% of the video" for d in used["drops"]))
+        if used["search_terms"]:
+            facts.append("Searches that found this video: " + "; ".join(f"{q} ({n})" for q, n in used["search_terms"]))
+    else:
+        facts.append("YouTube Analytics is not connected: retention and search terms are unknown.")
+    if demand:
+        facts.append("What people type in YouTube search about this subject: " + " | ".join(
+            f"'{seed}' -> " + "; ".join(found) for seed, found in demand.items()))
+    data = "\n".join(facts)
     result = _ai(
-        f"{_SEO_RULES}\n\n{_channel_brief(channel)}\n\nOptimize this {'Short' if video['short'] else 'long video'} "
+        f"{_SEO_RULES}\n\n{_channel_brief(channel)}\n\n{data}\n\nUse the real search phrases above where they "
+        f"fit the video truthfully. Optimize this {'Short' if video['short'] else 'long video'} "
         f"({video['views']} views so far).\nCurrent title: {video['title']}\nCurrent tags: "
         f"{', '.join(video['tags']) or 'none'}\nCurrent description:\n{video['description'][:2500]}\n\n"
         "Keep every fact from the current description; do not add claims. Return JSON only:\n"
         '{"titles": ["<option 1>", "<option 2>", "<option 3>"], "best": <0-2>, '
         '"description": "<full new description; keep any source and credit lines>", '
-        '"tags": ["..."], "hashtags": ["#..."], "why": "<what was wrong and what each change does>"}')
+        '"tags": ["..."], "hashtags": ["#..."], "why": "<what was wrong and what each change does, citing the data>"}',
+        strong=True)
     result = _clean_seo(result, video)
+    result["data_used"] = used
     _save(channel.id, "seo_video", result, target=video_id, title=video["title"])
     return result
 
@@ -224,9 +322,27 @@ def _clean_seo(result: dict, video: dict) -> dict:
 
 
 def apply_seo(channel, video_id: str, title: str | None, description: str | None, tags: list[str] | None) -> list[str]:
+    """Put the chosen parts on YouTube and keep the change for the before/after check."""
     from .bot_api import update_video_seo
+    from .seo_data import record_change
 
-    return update_video_seo(channel, video_id, title=title, description=description, tags=tags)
+    video = _video(channel, video_id)
+    changed = update_video_seo(channel, video_id, title=title, description=description, tags=tags)
+    try:
+        record_change(channel, video_id, changed, video["title"], title or video["title"],
+                      video["views"], video["published"])
+    except Exception as exc:
+        print(f"[seo] change not recorded for the before/after check: {exc}")
+    return changed
+
+
+def measure_changes(channel) -> int:
+    """Fill in the week-after numbers of changes that are 7 days old."""
+    from .seo_data import changes, measure
+
+    if not any(not c["measured_at"] for c in changes(channel.id)):
+        return 0
+    return measure(channel, {v["id"]: v["views"] for v in our_videos(channel, 50)})
 
 
 # ------------------------------------------------------------------ thumbnail studio

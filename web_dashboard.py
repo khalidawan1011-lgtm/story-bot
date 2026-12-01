@@ -468,7 +468,8 @@ def _studio_videos(ch, refresh: bool = False) -> list:
     from src import ai_studio
 
     cached = _STUDIO_VIDEOS.get(ch.id)
-    if refresh or (cached and _time.time() - cached[0] > 1800):
+    # Loaded by itself on the first view (and every 30 minutes): no Reload needed.
+    if refresh or not cached or _time.time() - cached[0] > 1800:
         _STUDIO_VIDEOS[ch.id] = (_time.time(), ai_studio.our_videos(ch, 30))
     return (_STUDIO_VIDEOS.get(ch.id) or (0, []))[1]
 
@@ -493,10 +494,160 @@ def _studio_view(ch) -> dict:
         "seo_video": seo_video[0] if seo_video else None,
         "variants": ai_studio.variants(ch.id, vid) if vid else [],
         "analytics_on": _analytics_on(ch), "changes": _seo_changes(ch.id),
+        "rows": _video_rows(ch, videos), "health": _health_rows(ch.id),
+        "cv_analysis": (ai_studio.latest(ch.id, "competitor_video", target=request.args.get("cv", "")) or [None])[0]
+                       if request.args.get("cv") else None,
         "autopilot": _autopilot_view(ch),
         "editable": ai_studio.EDITABLE.get(str(getattr(ch, "thumbnail_style", "") or ""), []),
         "style": str(getattr(ch, "thumbnail_style", "") or ""),
     }
+
+
+def _video_rows(ch, videos: list) -> list:
+    """Our videos with what the SEO Expert thinks of each: weak / changed / measuring / fine."""
+    import statistics as _st
+
+    now = datetime.now(timezone.utc)
+    changes = {}
+    for c in _seo_changes(ch.id):
+        changes.setdefault(c["video_id"], c)
+    rows, paces = [], []
+    for v in videos:
+        try:
+            age = max(1.0, (now - datetime.fromisoformat(v["published"].replace("Z", "+00:00"))).total_seconds() / 86400)
+        except Exception:
+            age = 1.0
+        pace = v["views"] / age
+        rows.append({**v, "pace": round(pace, 1), "age": int(age), "change": changes.get(v["id"])})
+        if v["privacy"] == "public" and age >= 3:
+            paces.append(pace)
+    usual = _st.median(paces) if paces else 0
+    for r in rows:
+        c = r["change"]
+        if c and c.get("result"):
+            r["state"], r["state_label"] = c["result"], {"better": "⬆ SEO ke baad behtar", "worse": "⬇ SEO ke baad kam",
+                                                         "same": "≈ SEO ke baad waisa hi"}.get(c["result"], c["result"])
+        elif c:
+            r["state"], r["state_label"] = "measuring", f"⏳ SEO badla {c['applied_at'][:10]}, 7 din mein nateeja"
+        elif r["privacy"] != "public" or r["age"] < 3:
+            r["state"], r["state_label"] = "new", "🆕 Nayi, abhi intezar"
+        elif r["pace"] <= usual:
+            r["state"], r["state_label"] = "weak", "🔻 Aam se kam chal rahi"
+        else:
+            r["state"], r["state_label"] = "good", "✅ Theek chal rahi"
+    return rows
+
+
+def _health_rows(channel_id: str) -> list:
+    try:
+        from src.ai_studio import thumbnail_health
+
+        return thumbnail_health(channel_id)
+    except Exception:
+        return []
+
+
+@app.post("/studio/seo-auto")
+def studio_seo_auto():
+    """Optimize one video and apply the best suggestion straight away."""
+    from src import ai_studio
+
+    ch = current_channel()
+    vid = request.form.get("vid", "")
+
+    def job():
+        r = ai_studio.seo_for_video(ch, vid)
+        if r.get("warnings") or not r.get("titles"):
+            return f"not applied: the suggestion did not pass its checks {r.get('warnings')}"
+        title = r["titles"][r.get("best", 0)]
+        changed = ai_studio.apply_seo(ch, vid, title, r["description"], r["tags"])
+        _STUDIO_VIDEOS.pop(ch.id, None)
+        return f"applied {', '.join(changed)}: {title}"
+
+    start_job(f"[{ch.id}] SEO + apply {vid}", job)
+    flash("SEO Expert is writing and applying the new title, tags and description; refresh in a minute.", "ok")
+    return _back(ch, "seo")
+
+
+@app.post("/studio/thumbs-check")
+def studio_thumbs_check():
+    from src import ai_studio
+
+    ch = current_channel()
+    start_job(f"[{ch.id}] Thumbnail check", lambda: str(ai_studio.check_thumbnails(ch)))
+    flash("Checking every video's thumbnail on YouTube; the list updates when the job is done.", "ok")
+    return _back(ch, "thumbs")
+
+
+@app.post("/studio/thumbs-fix")
+def studio_thumbs_fix():
+    from src import ai_studio
+
+    ch = current_channel()
+    vid = request.form.get("vid", "")
+    if vid:
+        start_job(f"[{ch.id}] Fix thumbnail {vid}", lambda: ai_studio.fix_thumbnail(ch, vid))
+    else:
+        start_job(f"[{ch.id}] Fix all thumbnails", lambda: " | ".join(ai_studio.fix_all_thumbnails(ch))[:900])
+    flash("Fixing: the saved card goes back on, or the SEO Expert's title becomes a new card.", "ok")
+    return _back(ch, "thumbs")
+
+
+@app.post("/studio/competitor-analyse")
+def studio_competitor_analyse():
+    """Deep look at one competitor video (hook, title, thumbnail, SEO) and our better version."""
+    from src import ai_studio
+
+    ch = current_channel()
+    video_id = request.form.get("video_id", "")
+    try:
+        r = ai_studio.analyse_competitor_video(ch, video_id)
+        flash(f"Analysed: {r.get('verdict', '')[:160]}", "ok")
+    except Exception as exc:
+        flash(f"Could not analyse: {exc}", "error")
+    return redirect(url_for("home", channel=ch.id, cv=video_id, _anchor="cv"))
+
+
+@app.post("/studio/competitor-make")
+def studio_competitor_make():
+    """Make our own, better video on a topic that is working for a competitor."""
+    from src import competitors
+
+    ch = current_channel()
+    video_id = request.form.get("video_id", "")
+    kind = "long" if request.form.get("kind") == "long" else "short"
+    conn = competitors._conn()
+    try:
+        row = conn.execute("SELECT * FROM competitor_videos WHERE channel = ? AND video_id = ?",
+                           (ch.id, video_id)).fetchone()
+        if row is None:
+            flash("That competitor video is not in the list any more.", "error")
+            return _back(ch, "rivals")
+        conn.execute("UPDATE competitor_videos SET used_at = ? WHERE channel = ? AND video_id = ?",
+                     (datetime.now(timezone.utc).isoformat(), ch.id, video_id))
+        conn.commit()
+        idea = dict(row)
+    finally:
+        conn.close()
+    brief = competitors.inspiration_brief(idea)
+
+    def job():
+        if kind == "long":
+            prompt = f"Create a complete original {ch.genre} long video." + brief
+            results = run_long_batch(ch, count=1, upload=True, prompts=[prompt], scenes=20, queue=False)
+            competitors.mark_written(ch.id, video_id, "(long video from the dashboard)")
+            return _long_job_summary(results)
+        from src.genre_topics import generate_from_prompt
+
+        key = generate_from_prompt(ch, f"An original {ch.genre} Short." + brief)
+        lesson = load_lesson_for(ch, key)
+        competitors.mark_written(ch.id, video_id, lesson.title)
+        assets = run_pipeline(lesson, upload=True, channel=ch, content_type="short")
+        return f"Made {lesson.title} ({assets.job_id})"
+
+    start_job(f"[{ch.id}] Better video on: {idea['title'][:40]}", job)
+    flash(f"Making our own {kind} on the topic of '{idea['title'][:60]}' (their words are never copied).", "ok")
+    return _back(ch, "rivals")
 
 
 def _analytics_on(ch) -> bool:
@@ -3815,217 +3966,230 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
   <div class="card jobs-box" data-job-scope="all"><div class="muted jobs-empty">No jobs yet.</div></div>
 
   </section>
-  {% macro video_picker(anchor) %}
-  <div class="card" style="margin-bottom:14px">
-    <div class="row" style="justify-content:space-between">
-      <strong>{{ch.name}}: apni videos</strong>
-      <form method="post" action="/studio/load-videos"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="anchor" value="{{anchor}}"><button class="ghost sm" type="submit">{{ 'Reload' if studio.loaded else 'Load my videos' }}</button></form>
-    </div>
-    {% if studio.error %}<div class="hint" style="color:var(--warn)">{{studio.error}}</div>{% endif %}
-    {% if studio.videos %}
-    <div style="display:flex;gap:10px;overflow-x:auto;padding:10px 0">
-      {% for v in studio.videos %}
-      <a href="/?channel={{ch.id}}&vid={{v.id}}#{{anchor}}" style="flex:0 0 150px;text-decoration:none;color:inherit;{{ 'outline:2px solid var(--ok);' if studio.vid==v.id }}border-radius:8px;padding:4px">
-        <img src="https://i.ytimg.com/vi/{{v.id}}/mqdefault.jpg" style="width:100%;border-radius:6px" loading="lazy">
-        <div style="font-size:.8em;line-height:1.2">{{v.title[:55]}}</div>
-        <div class="muted" style="font-size:.75em">{{'Short' if v.short else 'Long'}} · {{v.views}} views · {{v.privacy}}</div>
-      </a>{% endfor %}
-    </div>{% elif studio.loaded %}<div class="muted">Koi video nahi mili.</div>{% endif %}
-  </div>
-  {% endmacro %}
+  <style>
+    .st-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+    .st-card{background:#141a2e;border:1px solid var(--line);border-radius:12px;padding:12px}
+    .st-row{display:flex;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+    .st-row img{border-radius:6px;flex:0 0 auto}
+    .st-badge{display:inline-block;font-size:12px;padding:3px 9px;border-radius:999px;background:#1d2440;white-space:nowrap}
+    .st-badge.weak,.st-badge.frame,.st-badge.wrong,.st-badge.worse{background:#3a1515;color:#ff9b9b}
+    .st-badge.shelf_frame,.st-badge.measuring{background:#3a2f12;color:var(--warn)}
+    .st-badge.good,.st-badge.better,.st-badge.ok{background:#123a1f;color:var(--ok)}
+    .st-big{font-size:42px;font-weight:800;line-height:1}
+    .st-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-top:12px}
+    .st-step{background:#101527;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+    .st-step b{display:block;margin-bottom:4px}
+    details.st-more>summary{cursor:pointer;color:var(--muted);margin-top:10px}
+  </style>
 
+  {# ============================================================ SEO EXPERT #}
   <section class="dash-section" id="section-seo">
-  <div class="section-head"><h2>SEO Expert</h2><div class="muted">AI senior SEO expert: channel audit, keywords, topics, aur har video ke titles / description / tags</div></div>
+  <div class="section-head"><h2>SEO Expert</h2><div class="muted">Kaun si video kamzor hai, kya badalna hai, ek click mein</div></div>
+
   <div class="card" style="margin-bottom:14px">
-    <div class="row" style="justify-content:space-between;gap:12px">
-      <div><strong>Expert ka data</strong>
-        <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">
-          <span class="chip">{{ '✅ YouTube Analytics connected' if studio.analytics_on else '❌ YouTube Analytics not connected' }}</span>
-          <span class="chip">✅ YouTube search suggestions</span><span class="chip">✅ Competitors</span><span class="chip">🤖 Gemini Flash (strong)</span>
-        </div>
-        {% if not studio.analytics_on %}<div class="hint" style="margin-top:6px">Analytics ke bina expert ko watch time, retention, search terms aur CTR nahi dikhte. Ek dafa: Google Cloud mein <a href="https://console.cloud.google.com/apis/library/youtubeanalytics.googleapis.com" target="_blank">YouTube Analytics API</a> enable karein, phir yahan Connect dabayein aur {{ch.name}} wale Google account se ijazat dein.</div>{% endif %}
+    <div class="row" style="justify-content:space-between;align-items:flex-start;gap:16px">
+      <div class="row" style="gap:16px;align-items:center">
+        {% set a = studio.audit.result if studio.audit else {} %}
+        <div class="st-big" style="color:{{ 'var(--ok)' if (a.score or 0) >= 70 else 'var(--warn)' }}">{{ a.score or '–' }}<span class="muted" style="font-size:15px">/100</span></div>
+        <div><b>Channel SEO score</b>
+          <div class="hint">{% if studio.audit %}{{studio.audit.created_at[:10]}} · {{ a.videos_seen }} videos · {{ 'Analytics ke sath' if (a.data_used or {}).analytics else 'Analytics ke baghair' }}{% else %}Abhi audit nahi hua{% endif %}</div></div>
       </div>
-      {% if not studio.analytics_on %}<form method="post" action="/analytics-connect"><input type="hidden" name="channel" value="{{ch.id}}"><button class="green sm" type="submit">Connect Analytics</button></form>{% endif %}
+      <div class="row" style="gap:8px">
+        <form method="post" action="/studio/seo-audit"><input type="hidden" name="channel" value="{{ch.id}}"><button class="green sm" type="submit">{{ 'Audit dobara' if studio.audit else 'Audit chalao' }}</button></form>
+        <form method="post" action="/studio/autopilot-run"><input type="hidden" name="channel" value="{{ch.id}}"><button class="ghost sm" type="submit">🤖 Autopilot abhi</button></form>
+        {% if not studio.analytics_on %}<form method="post" action="/analytics-connect"><input type="hidden" name="channel" value="{{ch.id}}"><button class="ghost sm" type="submit">Connect Analytics</button></form>{% endif %}
+      </div>
     </div>
-  </div>
-  <div class="card" style="margin-bottom:14px">
-    <form method="post" action="/studio/seo-audit" class="row" style="justify-content:space-between">
-      <input type="hidden" name="channel" value="{{ch.id}}">
-      <div><strong>Channel SEO audit</strong><div class="hint">Aap ki pichli videos ke views, tags aur competitors ki behtareen videos dekh kar: score, masle aur un ka hal, keywords, aur agle topics.</div></div>
-      <button class="green sm" type="submit">{{ 'Run again' if studio.audit else 'Run SEO audit' }}</button>
-    </form>
-    {% if studio.audit %}{% set a = studio.audit.result %}
-    <div class="row" style="margin-top:12px;gap:14px;align-items:center">
-      <div style="font-size:2em;font-weight:700;color:{{ 'var(--ok)' if (a.score or 0) >= 70 else 'var(--warn)' }}">{{a.score}}<span class="muted" style="font-size:.45em">/100</span></div>
-      <div>{{a.summary}}<div class="muted" style="font-size:.8em">{{studio.audit.created_at[:16].replace('T',' ')}} · {{a.videos_seen}} videos dekhi</div></div>
-    </div>
-    {% set du = a.data_used or {} %}
-    {% if du %}<details style="margin-top:8px"><summary class="muted" style="cursor:pointer">Is audit mein istemaal hua data</summary>
-      <div class="hint">Analytics: {{ 'haan' if du.analytics else 'nahi (sirf public numbers)' }}{% if du.analytics %} · CTR: {{ 'API se mila' if du.ctr else 'API ne nahi diya' }}{% endif %}</div>
-      {% if du.search_terms %}<div style="margin-top:6px"><b>Log ye search kar ke aaye:</b> {% for t in du.search_terms %}<span class="chip">{{t[0]}} · {{t[1]}}</span> {% endfor %}</div>{% endif %}
-      {% if du.keywords %}<div style="margin-top:6px"><b>YouTube search suggestions:</b>{% for seed, found in du.keywords.items() %}<div class="muted" style="font-size:.88em">{{seed}} → {{found|join(' · ')}}</div>{% endfor %}</div>{% endif %}
-      {% for n in du.notes or [] %}<div class="muted" style="font-size:.85em">{{n}}</div>{% endfor %}
-    </details>{% endif %}
-    {% if a.strengths %}<div style="margin-top:10px"><strong>Achha kya hai</strong><ul>{% for x in a.strengths %}<li>{{x}}</li>{% endfor %}</ul></div>{% endif %}
-    {% if a.problems %}<strong>Masle aur hal</strong>
-    <table style="width:100%;border-collapse:collapse;margin:6px 0 12px">{% for p in a.problems %}<tr style="border-top:1px solid var(--line,#333);vertical-align:top"><td style="width:28%"><b>{{p.issue}}</b></td><td class="muted" style="width:32%">{{p.why}}</td><td>{{p.fix}}</td></tr>{% endfor %}</table>{% endif %}
-    {% if a.keywords %}<strong>Keywords</strong><div class="row" style="gap:6px;margin:6px 0 12px;flex-wrap:wrap">{% for k in a.keywords %}<span class="chip" title="{{k.intent}} · {{k.use_in}}">{{k.term}}</span>{% endfor %}</div>{% endif %}
-    {% if a.title_formulas %}<strong>Title formulas</strong><ul>{% for f in a.title_formulas %}<li>{{f}}</li>{% endfor %}</ul>{% endif %}
-    {% if a.topics %}<strong>Agle topics</strong>
-    {% for t in a.topics %}
-    <form method="post" action="/studio/topic-add" class="row" style="justify-content:space-between;border-top:1px solid var(--line,#333);padding:8px 0;gap:10px">
-      <input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="topic" value="{{t.title}}"><input type="hidden" name="hook" value="{{t.hook}}"><input type="hidden" name="anchor" value="seo">
-      <div style="flex:1"><b>{{t.title}}</b><div class="hint">{{t.why}}</div>{% if t.hook %}<div class="muted">Hook: "{{t.hook}}"</div>{% endif %}</div>
-      <button class="ghost sm" type="submit">Add to topics</button>
-    </form>{% endfor %}{% endif %}
+    {% if a.problems %}
+    <div style="margin-top:14px"><b>3 kaam jo abhi karne hain</b></div>
+    <div class="st-steps">{% for p in a.problems[:3] %}
+      <div class="st-step"><b>{{loop.index}}. {{p.issue}}</b><div>{{p.fix}}</div></div>{% endfor %}</div>
     {% endif %}
+    {% if a.topics %}
+    <div style="margin-top:14px"><b>Agle topics</b> <span class="hint">(log jo search kar rahe hain aur competitors par jo chal raha hai)</span></div>
+    <div class="st-steps">{% for t in a.topics[:6] %}
+      <form method="post" action="/studio/topic-add" class="st-step">
+        <input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="topic" value="{{t.title}}"><input type="hidden" name="hook" value="{{t.hook}}"><input type="hidden" name="anchor" value="seo">
+        <b>{{t.title}}</b><div class="hint">{{t.hook}}</div>
+        <button class="ghost sm" type="submit" style="margin-top:6px">+ Topic mein daalo</button>
+      </form>{% endfor %}</div>
+    {% endif %}
+    {% if a %}
+    <details class="st-more"><summary>Poori report (sab masle, keywords, formulas, istemaal hua data)</summary>
+      <p>{{a.summary}}</p>
+      {% if a.problems %}<table style="width:100%;border-collapse:collapse;margin:6px 0 12px">{% for p in a.problems %}<tr style="border-top:1px solid var(--line);vertical-align:top"><td style="width:28%"><b>{{p.issue}}</b></td><td class="muted" style="width:36%">{{p.why}}</td><td>{{p.fix}}</td></tr>{% endfor %}</table>{% endif %}
+      {% if a.keywords %}<b>Keywords</b><div class="row" style="gap:6px;margin:6px 0 12px;flex-wrap:wrap">{% for k in a.keywords %}<span class="chip" title="{{k.intent}}">{{k.term}}</span>{% endfor %}</div>{% endif %}
+      {% if a.title_formulas %}<b>Title formulas</b><ul>{% for f in a.title_formulas %}<li>{{f}}</li>{% endfor %}</ul>{% endif %}
+      {% set du = a.data_used or {} %}{% if du.search_terms %}<b>Log ye search kar ke aaye:</b> {% for t in du.search_terms %}<span class="chip">{{t[0]}} · {{t[1]}}</span> {% endfor %}{% endif %}
+    </details>{% endif %}
   </div>
 
-  {{ video_picker('seo') }}
+  <div class="card" style="margin-bottom:14px">
+    <div class="row" style="justify-content:space-between"><b>Videos ({{studio.rows|length}})</b>
+      <form method="post" action="/studio/load-videos"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="anchor" value="seo"><button class="ghost sm" type="submit">↻</button></form></div>
+    {% if studio.error %}<div class="hint" style="color:var(--warn)">{{studio.error}}</div>{% endif %}
+    {% for v in studio.rows %}
+    <div class="st-row">
+      <img src="https://i.ytimg.com/vi/{{v.id}}/mqdefault.jpg" width="112" height="63" loading="lazy">
+      <div style="flex:1;min-width:0"><a href="https://www.youtube.com/watch?v={{v.id}}" target="_blank" style="color:inherit"><b>{{v.title}}</b></a>
+        <div class="muted" style="font-size:12px">{{ 'Short' if v.short else 'Long' }} · {{v.views}} views · {{v.pace}}/din · {{v.age}} din purani</div></div>
+      <span class="st-badge {{v.state}}">{{v.state_label}}</span>
+      <div class="row" style="gap:6px">
+        <a href="/?channel={{ch.id}}&vid={{v.id}}#seo"><button class="ghost sm" type="button">Dekho</button></a>
+        {% if v.privacy == 'public' and v.state != 'measuring' %}<form method="post" action="/studio/seo-auto" onsubmit="return confirm('Naya title, tags aur description seedha YouTube par lagayein?')"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="vid" value="{{v.id}}"><button class="{{ 'green' if v.state == 'weak' else 'ghost' }} sm" type="submit">⚡ Optimize</button></form>{% endif %}
+      </div>
+    </div>{% else %}<div class="muted">Videos load nahi huin.</div>{% endfor %}
+  </div>
+
   {% if studio.selected %}{% set v = studio.selected %}
-  <div class="card">
+  <div class="card" style="margin-bottom:14px" id="seo-detail">
     <form method="post" action="/studio/seo-video" class="row" style="justify-content:space-between">
       <input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="vid" value="{{v.id}}">
-      <div><strong>{{v.title}}</strong><div class="muted">{{v.views}} views · {{v.likes}} likes · {{v.tags|length}} tags</div></div>
-      <button class="green sm" type="submit">{{ 'Write again' if studio.seo_video else 'Optimize this video' }}</button>
+      <div><b>{{v.title}}</b><div class="muted">Pehle dekh kar khud chunna ho to yahan</div></div>
+      <button class="ghost sm" type="submit">{{ 'Dobara likho' if studio.seo_video else 'Suggestions likho' }}</button>
     </form>
     {% if studio.seo_video %}{% set r = studio.seo_video.result %}
-    {% set vd = r.data_used or {} %}
-    {% if vd %}<div class="card" style="padding:10px;margin:10px 0">
-      <b>Is video ka data</b>
-      {% if vd.analytics %}<div class="hint">{{vd.totals.views}} views · {{ '%.0f'|format((vd.totals.averageViewPercentage or 0)|float) }}% dekha gaya · {{vd.totals.averageViewDuration}} s average</div>
-        {% for d in vd.drops or [] %}<div class="muted" style="font-size:.88em">{{d.lost}}% log video ke {{d.at_percent}}% par chhod gaye</div>{% endfor %}
-        {% if vd.search_terms %}<div style="margin-top:4px">Searches: {% for t in vd.search_terms %}<span class="chip">{{t[0]}} · {{t[1]}}</span> {% endfor %}</div>{% endif %}
-      {% else %}<div class="hint">Analytics not connected: retention aur search terms nahi pata.</div>{% endif %}
-      {% if vd.keywords %}{% for seed, found in vd.keywords.items() %}<div class="muted" style="font-size:.85em">{{seed}} → {{found|join(' · ')}}</div>{% endfor %}{% endif %}
-    </div>{% endif %}
     {% if r.why %}<div class="hint" style="margin:10px 0">{{r.why}}</div>{% endif %}
-    {% if r.warnings %}<div class="hint" style="color:var(--warn)">Filler phrases found in the new description: {{r.warnings|join(', ')}}</div>{% endif %}
     <form method="post" action="/studio/seo-apply" onsubmit="return confirm('Ye badlaav YouTube par lagayein?')">
       <input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="vid" value="{{v.id}}">
-      <label class="row" style="gap:6px;margin-top:8px"><input type="checkbox" name="apply" value="title" checked> <strong>Title</strong></label>
-      {% for t in r.titles %}<label class="row" style="gap:6px;margin-left:20px"><input type="radio" name="title" value="{{t}}" {{ 'checked' if loop.index0 == r.best }}> {{t}} <span class="muted">({{t|length}})</span></label>{% endfor %}
-      <div class="muted" style="margin-left:20px">Abhi: {{r.current.title}}</div>
-      <label class="row" style="gap:6px;margin-top:10px"><input type="checkbox" name="apply" value="tags" checked> <strong>Tags</strong></label>
+      <label class="row" style="gap:6px;margin-top:8px"><input type="checkbox" name="apply" value="title" checked> <b>Title</b></label>
+      {% for t in r.titles %}<label class="row" style="gap:6px;margin-left:20px"><input type="radio" name="title" value="{{t}}" {{ 'checked' if loop.index0 == r.best }}> {{t}}</label>{% endfor %}
+      <label class="row" style="gap:6px;margin-top:10px"><input type="checkbox" name="apply" value="tags" checked> <b>Tags</b></label>
       <input name="tags" value="{{r.tags|join(', ')}}" style="width:100%">
-      <label class="row" style="gap:6px;margin-top:10px"><input type="checkbox" name="apply" value="description"> <strong>Description</strong> <span class="muted">(dhyan se padh kar tick karein)</span></label>
-      <textarea name="description" rows="9" style="width:100%">{{r.description}}</textarea>
+      <label class="row" style="gap:6px;margin-top:10px"><input type="checkbox" name="apply" value="description"> <b>Description</b></label>
+      <textarea name="description" rows="7" style="width:100%">{{r.description}}</textarea>
       <button class="green sm" type="submit" style="margin-top:8px">Apply on YouTube</button>
     </form>{% endif %}
   </div>{% endif %}
-  {% set ap = studio.autopilot %}
-  <div class="card" style="margin-top:14px">
-    <form method="post" action="/studio/autopilot-run" class="row" style="justify-content:space-between">
-      <input type="hidden" name="channel" value="{{ch.id}}">
-      <div><strong>🤖 Autopilot</strong>
-        <span class="chip">SEO {{ 'ON' if ap.switch.seo else 'OFF' }}</span><span class="chip">Thumbnails {{ 'ON' if ap.switch.thumbnails else 'OFF' }}</span>
-        <div class="hint">Roz har channel par khud: 3 din se purani, kam chalne wali videos mein se {{ap.seo_per_day}} ka title/tags/description aur {{ap.thumbs_per_day}} ka thumbnail naya; 30 din tak wahi video dobara nahi chhedi jati; har badlaav ka nateeja neeche. Band karna ho to .env mein AUTOPILOT=off.</div></div>
-      <button class="ghost sm" type="submit">Run autopilot now</button>
-    </form>
-    {% if ap.log %}
-    <table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:.88em">
-      <tr class="muted" style="text-align:left"><th>When</th><th>What</th><th>Video</th><th>Result</th></tr>
-      {% for l in ap.log %}<tr style="border-top:1px solid var(--line,#333)"><td>{{l.at[:16].replace('T',' ')}}</td><td>{{l.kind}}</td>
-        <td><a href="https://www.youtube.com/watch?v={{l.video_id}}" target="_blank">{{l.title[:45]}}</a></td><td>{{l.result[:120]}}</td></tr>{% endfor %}
-    </table>{% endif %}
-  </div>
-  <div class="card" style="margin-top:14px">
-    <form method="post" action="/studio/seo-measure" class="row" style="justify-content:space-between">
-      <input type="hidden" name="channel" value="{{ch.id}}">
-      <div><strong>Badlaav aur un ka nateeja</strong><div class="hint">Har "Apply on YouTube" yahan likha jata hai. 7 din baad views per day ka muqabla badlaav se pehle ke 7 din se hota hai{% if not studio.analytics_on %} (Analytics ke bina "pehle" ka number sirf andaza: video ki poori umar ka average){% endif %}.</div></div>
-      <button class="ghost sm" type="submit">Check results</button>
-    </form>
-    {% if studio.changes %}
-    <table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:.9em">
-      <tr class="muted" style="text-align:left"><th>Date</th><th>Video</th><th>Changed</th><th>Before / day</th><th>After / day</th><th>Result</th></tr>
-      {% for c in studio.changes %}
-      <tr style="border-top:1px solid var(--line,#333)"><td>{{c.applied_at[:10]}}</td>
-        <td><a href="https://www.youtube.com/watch?v={{c.video_id}}" target="_blank">{{(c.new_title or c.old_title or c.video_id)[:50]}}</a>{% if c.old_title != c.new_title %}<div class="muted" style="font-size:.85em">pehle: {{c.old_title[:50]}}</div>{% endif %}</td>
-        <td>{{c.fields}}</td><td>{{ '%.1f'|format(c.before_per_day) if c.before_per_day is not none else '-' }}{% if c.before_source == 'estimate' %} <span class="muted">(andaza)</span>{% endif %}</td>
-        <td>{{ '%.1f'|format(c.after_per_day) if c.after_per_day is not none else 'wait 7 days' }}</td>
-        <td>{% if c.result == 'better' %}<span style="color:var(--ok)">⬆ better</span>{% elif c.result == 'worse' %}<span style="color:var(--err,#e55)">⬇ worse</span>{% elif c.result %}≈ same{% else %}<span class="muted">-</span>{% endif %}</td></tr>
-      {% endfor %}
-    </table>{% else %}<div class="muted" style="margin-top:6px">Abhi koi badlaav apply nahi hua.</div>{% endif %}
-  </div>
+
+  <details class="card st-more" style="margin-bottom:14px"><summary><b>Kya badla aur nateeja</b> ({{studio.changes|length}} badlaav · autopilot log)</summary>
+    <form method="post" action="/studio/seo-measure" style="margin:8px 0"><input type="hidden" name="channel" value="{{ch.id}}"><button class="ghost sm" type="submit">Nateeje check karo</button></form>
+    {% for c in studio.changes %}
+    <div class="st-row"><span class="st-badge {{c.result or 'measuring'}}">{{ {'better':'⬆ behtar','worse':'⬇ kam','same':'≈ same'}.get(c.result, '⏳ 7 din') }}</span>
+      <div style="flex:1"><b>{{(c.new_title or c.video_id)[:70]}}</b><div class="muted" style="font-size:12px">{{c.applied_at[:10]}} · {{c.fields}} · pehle {{ '%.1f'|format(c.before_per_day) if c.before_per_day is not none else '-' }}/din → baad {{ '%.1f'|format(c.after_per_day) if c.after_per_day is not none else '…' }}/din</div></div></div>
+    {% endfor %}
+    {% for l in studio.autopilot.log[:15] %}<div class="muted" style="font-size:12px;padding:3px 0">🤖 {{l.at[:16].replace('T',' ')}} · {{l.kind}} · {{l.title[:50]}} · {{l.result[:90]}}</div>{% endfor %}
+  </details>
   </section>
 
+  {# ============================================================ THUMBNAIL STUDIO #}
   <section class="dash-section" id="section-thumbs">
-  <div class="section-head"><h2>Thumbnail Studio</h2><div class="muted">{{ch.name}} ke apne style ({{studio.style or 'koi style nahi'}}) mein video ke mutabiq thumbnail</div></div>
-  {{ video_picker('thumbs') }}
+  <div class="section-head"><h2>Thumbnail Studio</h2><div class="muted">Har video ka thumbnail check, ghalat ho to khud theek ({{studio.style or 'no style'}} style)</div></div>
+  {% set bad = studio.health|selectattr('problem')|list %}
+  <div class="card" style="margin-bottom:14px">
+    <div class="row" style="justify-content:space-between;gap:12px">
+      <div><span class="st-big" style="color:{{ 'var(--ok)' if not bad else 'var(--warn)' }}">{{ bad|length }}</span> <b>thumbnail theek karne hain</b>
+        <div class="hint">{% if studio.health %}{{ studio.health|length }} videos check huin · {{ (studio.health|map(attribute='checked_at')|max)[:16].replace('T',' ') }}{% else %}Abhi check nahi hua{% endif %} · roz autopilot bhi khud check aur theek karta hai</div></div>
+      <div class="row" style="gap:8px">
+        <form method="post" action="/studio/thumbs-check"><input type="hidden" name="channel" value="{{ch.id}}"><button class="ghost sm" type="submit">🔍 Sab check karo</button></form>
+        <form method="post" action="/studio/thumbs-fix" onsubmit="return confirm('Saare ghalat thumbnails theek karein?')"><input type="hidden" name="channel" value="{{ch.id}}"><button class="green sm" type="submit" {{ '' if bad else 'disabled' }}>🛠 Sab theek karo</button></form>
+      </div>
+    </div>
+    <div class="hint" style="margin-top:6px">Theek karna: bot ka save kiya hua card dobara lagta hai; woh na ho to SEO Expert ke title se naya card banta hai (Cloudflare ki 1 tasveer).</div>
+  </div>
+  <div class="card" style="margin-bottom:14px">
+    {% for h in studio.health %}
+    <div class="st-row">
+      <img src="https://i.ytimg.com/vi/{{h.video_id}}/{{ 'sardefault' if h.short else 'mqdefault' }}.jpg" height="{{ 96 if h.short else 63 }}" width="{{ 54 if h.short else 112 }}" style="object-fit:cover" loading="lazy">
+      <div style="flex:1;min-width:0"><b>{{h.title}}</b><div class="muted" style="font-size:12px">{{ 'Short' if h.short else 'Long' }}{% if h.note %} · {{h.note}}{% endif %}</div></div>
+      <span class="st-badge {{h.state}}">{{h.label}}</span>
+      <div class="row" style="gap:6px">
+        {% if h.problem %}<form method="post" action="/studio/thumbs-fix"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="vid" value="{{h.video_id}}"><button class="green sm" type="submit">Theek karo</button></form>{% endif %}
+        <a href="/?channel={{ch.id}}&vid={{h.video_id}}#thumbs"><button class="ghost sm" type="button">Naya design</button></a>
+      </div>
+    </div>{% else %}<div class="muted">"Sab check karo" dabayein: har video ka thumbnail YouTube se dekha jayega.</div>{% endfor %}
+  </div>
   {% if studio.selected %}{% set v = studio.selected %}
-  <div class="card">
+  <div class="card" style="margin-bottom:14px">
     <div class="row" style="gap:14px;align-items:flex-start">
-      <div style="flex:0 0 {{ '120px' if v.short else '220px' }}"><div class="muted" style="font-size:.8em">Abhi laga hua</div><img src="{{v.thumb}}" style="width:100%;border-radius:6px"></div>
+      <img src="{{v.thumb}}" style="width:{{ '110px' if v.short else '200px' }};border-radius:6px">
       <form method="post" action="/studio/thumb-design" style="flex:1">
         <input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="vid" value="{{v.id}}">
-        <strong>{{v.title}}</strong>
-        <input name="direction" placeholder="Design direction (optional), e.g. focus on the crab's eyes" style="width:100%;margin:8px 0">
-        <div class="row"><select name="count"><option>1</option><option selected>2</option><option>3</option></select><button class="green sm" type="submit">Design thumbnails</button></div>
-        <div class="hint">Har design ek AI tasveer leta hai (Cloudflare ki rozana free limit se).</div>
+        <b>{{v.title}}</b>
+        <input name="direction" placeholder="Design ka idea (optional)" style="width:100%;margin:8px 0">
+        <div class="row"><select name="count"><option>1</option><option selected>2</option><option>3</option></select><button class="green sm" type="submit">Design banao</button></div>
       </form>
     </div>
     {% if studio.variants %}
-    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax({{ '200px' if v.short else '320px' }},1fr));gap:14px;margin-top:14px">
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax({{ '190px' if v.short else '300px' }},1fr));gap:12px;margin-top:12px">
       {% for d in studio.variants %}
-      <div style="border:1px solid var(--line,#333);border-radius:8px;padding:8px">
+      <div class="st-card">
         <img src="/studio/thumb/{{ch.id}}/{{v.id}}/{{d.file}}" style="width:100%;border-radius:6px">
-        <div class="muted" style="font-size:.8em">{{d.file}} · check: {{d.check}}</div>
-        <form method="post" action="/studio/thumb-set" onsubmit="return confirm('Ye thumbnail YouTube par lagayein?')" style="margin:6px 0">
-          <input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="vid" value="{{v.id}}"><input type="hidden" name="file" value="{{d.file}}">
-          <button class="green sm" type="submit" {{ 'disabled' if d.check != 'ok' }}>Set on YouTube</button>
-        </form>
-        {% if studio.editable %}
-        <form method="post" action="/studio/thumb-redraw">
-          <input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="vid" value="{{v.id}}"><input type="hidden" name="file" value="{{d.file}}">
+        <form method="post" action="/studio/thumb-set" onsubmit="return confirm('Ye thumbnail YouTube par lagayein?')" style="margin:6px 0"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="vid" value="{{v.id}}"><input type="hidden" name="file" value="{{d.file}}"><button class="green sm" type="submit" {{ 'disabled' if d.check != 'ok' }}>YouTube par lagao</button></form>
+        {% if studio.editable %}<form method="post" action="/studio/thumb-redraw"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="vid" value="{{v.id}}"><input type="hidden" name="file" value="{{d.file}}">
           {% for k in studio.editable %}<input name="{{k}}" value="{{d.plan.get(k, '')}}" placeholder="{{k}}" style="width:100%;margin-top:4px">{% endfor %}
-          <button class="ghost sm" type="submit" style="margin-top:4px">Redraw with my text</button>
-        </form>{% endif %}
+          <button class="ghost sm" type="submit" style="margin-top:4px">Apne alfaaz se dobara</button></form>{% endif %}
       </div>{% endfor %}
     </div>{% endif %}
   </div>{% endif %}
   </section>
 
+  {# ============================================================ COMPETITORS #}
   <section class="dash-section" id="section-rivals">
-  <div class="section-head"><h2>Competitors</h2><div class="muted">Competitors ki behtareen videos, un ke hooks aur title patterns. Hum pattern seekhte hain, copy nahi karte.</div></div>
+  <div class="section-head"><h2>Competitors</h2><div class="muted">Jo topic un ke liye chal raha hai, us par hamari behtar aur apni video</div></div>
   <div class="card" style="margin-bottom:14px">
-    <form method="post" action="/competitors/save" class="row" style="gap:8px">
-      <input type="hidden" name="channel" value="{{ch.id}}">
-      <textarea name="urls" rows="2" placeholder="Competitor channel links, ek line mein ek (https://www.youtube.com/@name)" style="flex:1;min-width:260px">{{ (comp.channels|map(attribute='url')|list)|join('\n') }}</textarea>
-      <button class="ghost sm" type="submit">Save &amp; read</button>
-    </form>
-    <form method="post" action="/studio/competitor-hooks" class="row" style="justify-content:space-between;margin-top:10px">
-      <input type="hidden" name="channel" value="{{ch.id}}">
-      <div class="hint">AI analyst: kaun se hooks aur title formulas chal rahe hain, kahan khaali jagah (gap) hai, aur hamare liye original hooks.</div>
-      <button class="green sm" type="submit">{{ 'Analyse again' if studio.hooks else 'Analyse hooks' }}</button>
-    </form>
+    <div class="row" style="justify-content:space-between;gap:12px;align-items:flex-start">
+      <div><b>Kaise kaam karta hai</b>
+        <div class="hint">1) Competitors ki pichle 30 din ki videos padhi jati hain. 2) Jo video un ke aam se kai guna zyada chali (<b>Nx</b>), us ka topic "garam" hai. 3) Roz ka GitHub run khud sab se garam topic par hamari apni video banata hai (un ke alfaaz, footage ya thumbnail kabhi copy nahi). Neeche kisi bhi topic par abhi bhi bana sakte hain, ya <b>🔍 Analyse</b> se dekhein us video mein kya kaam kar raha hai.</div></div>
+      <form method="post" action="/studio/competitor-hooks"><input type="hidden" name="channel" value="{{ch.id}}"><button class="ghost sm" type="submit">Patterns ka tajziya</button></form>
+    </div>
+    <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:10px">{% for c in comp.channels %}
+      <a href="{{c.link}}" target="_blank" class="chip" style="text-decoration:none">{% if c.avatar %}<img src="{{c.avatar}}" style="width:16px;height:16px;border-radius:50%;vertical-align:middle"> {% endif %}{{c.name or c.url}} · {{c.subs_text}}</a>{% endfor %}
+      <details style="display:inline-block"><summary class="chip" style="cursor:pointer">✎ Competitors badlo</summary>
+        <form method="post" action="/competitors/save" class="row" style="gap:8px;margin-top:8px"><input type="hidden" name="channel" value="{{ch.id}}">
+          <textarea name="urls" rows="3" placeholder="https://www.youtube.com/@name (ek line mein ek)" style="min-width:360px">{{ (comp.channels|map(attribute='url')|list)|join('\n') }}</textarea>
+          <button class="ghost sm" type="submit">Save &amp; read</button></form></details>
+    </div>
   </div>
-  {% if comp.channels %}
-  <div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:14px">{% for c in comp.channels %}
-    <a href="{{c.link}}" target="_blank" class="chip" style="text-decoration:none">{% if c.avatar %}<img src="{{c.avatar}}" style="width:18px;height:18px;border-radius:50%;vertical-align:middle"> {% endif %}{{c.name or c.url}} · {{c.subs_text}} subs · {{c.n}} videos{% if c.error %} · ⚠ {{c.error[:40]}}{% endif %}</a>{% endfor %}</div>{% endif %}
-  {% if studio.hooks %}{% set h = studio.hooks.result %}
-  <div class="card" style="margin-bottom:14px">
-    <div>{{h.summary}}</div><div class="muted" style="font-size:.8em">{{studio.hooks.created_at[:16].replace('T',' ')}} · {{h.videos_seen}} competitor videos</div>
-    {% if h.hook_patterns %}<h3 style="margin-top:12px">Hook patterns</h3>
-    {% for p in h.hook_patterns %}<div style="border-top:1px solid var(--line,#333);padding:6px 0"><b>{{p.pattern}}</b><div class="hint">{{p.why_it_works}}</div>{% if p.examples %}<div class="muted" style="font-size:.85em">e.g. {{p.examples|join(' · ')}}</div>{% endif %}</div>{% endfor %}{% endif %}
-    {% if h.title_formulas %}<h3>Title formulas</h3><ul>{% for f in h.title_formulas %}<li>{{f}}</li>{% endfor %}</ul>{% endif %}
-    {% if h.thumbnail_text %}<h3>Thumbnail text</h3><div class="row" style="gap:6px;flex-wrap:wrap">{% for t in h.thumbnail_text %}<span class="chip">{{t}}</span>{% endfor %}</div>{% endif %}
-    {% if h.gaps %}<h3>Gaps (hamara mauqa)</h3><ul>{% for g in h.gaps %}<li><b>{{g.topic}}</b> <span class="muted">{{g.evidence}}</span></li>{% endfor %}</ul>{% endif %}
-    {% if h.avoid %}<h3>Kya na karein</h3><ul>{% for a in h.avoid %}<li>{{a}}</li>{% endfor %}</ul>{% endif %}
-    {% if h.our_hooks %}<h3>Hamare liye original hooks</h3>
-    {% for o in h.our_hooks %}
-    <form method="post" action="/studio/topic-add" class="row" style="justify-content:space-between;border-top:1px solid var(--line,#333);padding:8px 0;gap:10px">
-      <input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="topic" value="{{o.title}}"><input type="hidden" name="hook" value="{{o.hook}}"><input type="hidden" name="anchor" value="rivals">
-      <div style="flex:1"><b>{{o.title}}</b><div class="muted">"{{o.hook}}" · {{o.pattern}}</div></div>
-      <button class="ghost sm" type="submit">Add to topics</button>
-    </form>{% endfor %}{% endif %}
+
+  {% if studio.cv_analysis %}{% set z = studio.cv_analysis.result %}
+  <div class="card" style="margin-bottom:14px;border-color:#5268a5" id="cv">
+    <div class="row" style="gap:14px;align-items:flex-start">
+      <img src="https://i.ytimg.com/vi/{{z.video_id}}/mqdefault.jpg" width="240" style="border-radius:8px">
+      <div style="flex:1"><b>{{z.their_title}}</b><div class="muted">{{z.channel_title}} · {{z.views}} views · {{ '%.1f'|format(z.ratio or 0) }}x aam se{% if not z.saw_thumbnail %} · thumbnail dekha nahi ja saka{% endif %}</div>
+        <div style="margin-top:8px;font-size:15px">💡 {{z.verdict}}</div></div>
+    </div>
+    <div class="st-steps">
+      <div class="st-step"><b>🎣 Hook</b>{{z.hook.promise}}<div class="hint">{{z.hook.type}} · shuru mein shayad: "{{z.hook.likely_opening}}"</div></div>
+      <div class="st-step"><b>🏷 Title</b>{{z.title.formula}}<div class="hint">Taqatwar alfaaz: {{(z.title.power_words or [])|join(', ')}}</div></div>
+      <div class="st-step"><b>🖼 Thumbnail</b>"{{z.thumbnail.text}}" · {{z.thumbnail.emotion}} · {{z.thumbnail.colours}}<div class="hint">{{z.thumbnail.why_it_gets_clicks}}</div></div>
+      <div class="st-step"><b>🔎 SEO</b>{{z.seo.main_keyword}}<div class="hint">{{z.seo.tags_strategy}} {{z.seo.description_strategy}}</div></div>
+    </div>
+    {% if z.what_we_can_do_better %}<div style="margin-top:12px"><b>Hum behtar kya kar sakte hain</b><ul>{% for x in z.what_we_can_do_better %}<li>{{x}}</li>{% endfor %}</ul></div>{% endif %}
+    {% if z.our_video %}<div class="st-step" style="border-color:var(--ok)"><b>✅ Hamari video ka idea</b>{{z.our_video.title}}<div class="hint">Hook: "{{z.our_video.hook}}" · Thumbnail: {{z.our_video.thumbnail_text}} · {{z.our_video.angle}}</div>
+      <div class="row" style="gap:8px;margin-top:8px">
+        <form method="post" action="/studio/topic-add"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="topic" value="{{z.our_video.title}}"><input type="hidden" name="hook" value="{{z.our_video.hook}}"><input type="hidden" name="anchor" value="rivals"><button class="ghost sm" type="submit">+ Topic mein daalo</button></form>
+        <form method="post" action="/studio/competitor-make"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="video_id" value="{{z.video_id}}"><input type="hidden" name="kind" value="short"><button class="green sm" type="submit">Short banao</button></form>
+        <form method="post" action="/studio/competitor-make"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="video_id" value="{{z.video_id}}"><input type="hidden" name="kind" value="long"><button class="ghost sm" type="submit">Long banao</button></form>
+      </div></div>{% endif %}
   </div>{% endif %}
-  {% if comp.videos %}<h3>Competitors ki behtareen videos (pichle 30 din)</h3>
-  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px">{% for v in comp.videos[:24] %}
-    <a href="https://www.youtube.com/watch?v={{v.video_id}}" target="_blank" style="text-decoration:none;color:inherit">
-      <img src="{{v.thumb}}" style="width:100%;border-radius:6px" loading="lazy">
-      <div style="font-size:.85em">{{v.title}}</div>
-      <div class="muted" style="font-size:.78em">{{v.competitor_name}} · {{v.views_text}} views · <b>{{v.ratio}}x</b> usual · {{v.age}}</div>
-    </a>{% endfor %}</div>{% endif %}
+
+  <h3 style="margin:6px 0 10px">🔥 Garam topics (pichle 30 din)</h3>
+  <div class="st-grid">{% for v in comp.videos[:30] %}
+    <div class="st-card">
+      <a href="https://www.youtube.com/watch?v={{v.video_id}}" target="_blank"><img src="{{v.thumb}}" style="width:100%;border-radius:8px" loading="lazy"></a>
+      <div style="font-size:13.5px;margin-top:6px"><b>{{v.title}}</b></div>
+      <div class="muted" style="font-size:12px">{{v.competitor_name}} · {{v.views_text}} views · {{v.age}}</div>
+      <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">
+        <span class="st-badge {{ 'good' if (v.ratio or 0) >= 3 else '' }}">{{v.ratio}}x aam se</span>
+        <span class="st-badge {{ 'better' if v.state == 'made' else ('measuring' if v.state == 'making' else '') }}">{{ {'made':'✅ hamari bani','making':'⏳ ban rahi','next':'➡ agli baari','skip':'kam garam'}.get(v.state, v.state) }}</span>
+      </div>
+      {% if v.our_title %}<div class="hint" style="font-size:12px">Hamari: {{v.our_title[:60]}}</div>{% endif %}
+      <div class="row" style="gap:6px;margin-top:8px">
+        <form method="post" action="/studio/competitor-analyse"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="video_id" value="{{v.video_id}}"><button class="ghost sm" type="submit">🔍 Analyse</button></form>
+        {% if v.state != 'made' %}<form method="post" action="/studio/competitor-make"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="video_id" value="{{v.video_id}}"><input type="hidden" name="kind" value="{{ 'short' if v.short else 'long' }}"><button class="green sm" type="submit">Behtar video banao</button></form>{% endif %}
+      </div>
+    </div>{% else %}<div class="muted">Upar competitors daalein aur "Save &amp; read" dabayein.</div>{% endfor %}</div>
+
+  {% if studio.hooks %}{% set h = studio.hooks.result %}
+  <details class="card st-more" style="margin-top:14px"><summary><b>Patterns: un ki videos kyun chalti hain</b> ({{studio.hooks.created_at[:10]}})</summary>
+    <p>{{h.summary}}</p>
+    {% for p in h.hook_patterns or [] %}<div class="st-row" style="display:block"><b>{{p.pattern}}</b><div class="hint">{{p.why_it_works}}</div></div>{% endfor %}
+    {% if h.gaps %}<b>Khaali jagah (hamara mauqa)</b><ul>{% for g in h.gaps %}<li>{{g.topic}}</li>{% endfor %}</ul>{% endif %}
+    {% for o in h.our_hooks or [] %}
+    <form method="post" action="/studio/topic-add" class="st-row"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="topic" value="{{o.title}}"><input type="hidden" name="hook" value="{{o.hook}}"><input type="hidden" name="anchor" value="rivals">
+      <div style="flex:1"><b>{{o.title}}</b><div class="muted">"{{o.hook}}"</div></div><button class="ghost sm" type="submit">+ Topic</button></form>{% endfor %}
+  </details>{% endif %}
   </section>
 
   <section class="dash-section" id="section-videoqa">

@@ -532,3 +532,220 @@ def competitor_hooks(channel) -> dict:
     result["videos_seen"] = len(rows)
     _save(channel.id, "competitor_hooks", result)
     return result
+
+
+# ------------------------------------------------------------------ thumbnail health
+
+def _health_conn() -> sqlite3.Connection:
+    conn = sqlite3.connect(settings.db_path, timeout=30)
+    conn.row_factory = sqlite3.Row
+    conn.execute("""CREATE TABLE IF NOT EXISTS thumb_health (
+        channel TEXT, video_id TEXT, title TEXT, short INTEGER, state TEXT, note TEXT,
+        checked_at TEXT, fixed_at TEXT, PRIMARY KEY (channel, video_id))""")
+    return conn
+
+
+PROBLEMS = {"frame", "shelf_frame", "wrong"}
+HEALTH_LABELS = {
+    "ok": "✅ Sahi thumbnail",
+    "frame": "❌ YouTube ka frame (thumbnail nahi laga)",
+    "shelf_frame": "⚠️ Shorts list mein frame dikh raha",
+    "wrong": "❌ Bot ka card nahi, koi aur tasveer",
+    "waiting": "⏳ Abhi public nahi",
+}
+
+
+def check_thumbnails(channel, limit: int = 30) -> dict:
+    """Look at what YouTube shows for each recent video and store the verdict."""
+    from .thumbnail_audit import shorts_card_shown, thumbnail_state
+    from .thumbnail_memory import compare
+
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    counts: dict[str, int] = {}
+    conn = _health_conn()
+    try:
+        for v in our_videos(channel, limit):
+            if v["privacy"] != "public":
+                state, note = "waiting", v["privacy"]
+            else:
+                shown = thumbnail_state(v["id"])
+                state, note = "ok", ""
+                if shown == "missing":
+                    state = "frame"
+                elif v["short"] and shorts_card_shown(v["id"]) is False:
+                    state = "shelf_frame"
+                else:
+                    verdict, diff = compare(v["id"])
+                    if verdict == "different":
+                        state, note = "wrong", f"difference {diff:.0f}"
+            counts[state] = counts.get(state, 0) + 1
+            conn.execute("""INSERT INTO thumb_health (channel, video_id, title, short, state, note, checked_at)
+                            VALUES (?,?,?,?,?,?,?) ON CONFLICT(channel, video_id) DO UPDATE SET
+                            title=excluded.title, state=excluded.state, note=excluded.note,
+                            checked_at=excluded.checked_at""",
+                         (channel.id, v["id"], v["title"], 1 if v["short"] else 0, state, note, now))
+        conn.commit()
+    finally:
+        conn.close()
+    return counts
+
+
+def thumbnail_health(channel_id: str) -> list[dict]:
+    conn = _health_conn()
+    try:
+        rows = [dict(r) for r in conn.execute(
+            "SELECT * FROM thumb_health WHERE channel = ? ORDER BY (state IN ('frame','shelf_frame','wrong')) DESC, "
+            "checked_at DESC", (channel_id,))]
+    finally:
+        conn.close()
+    for r in rows:
+        r["label"] = HEALTH_LABELS.get(r["state"], r["state"])
+        r["problem"] = r["state"] in PROBLEMS
+    return rows
+
+
+def fix_thumbnail(channel, video_id: str) -> str:
+    """Put the right card on: the stored one if there is one, else a new design from the SEO Expert."""
+    from .thumbnail_memory import card_for
+    from .youtube_upload import set_thumbnail
+
+    video = _video(channel, video_id)
+    stored = card_for(video_id, channel)
+    if stored is not None:
+        from PIL import Image
+
+        with Image.open(stored) as im:
+            fits = (im.height > im.width) == bool(video["short"])
+        if fits:
+            set_thumbnail(video_id, stored, attempts=2, client_secret_file=channel.client_secret_path,
+                          token_file=channel.token_path)
+            result = "stored card set again"
+        else:
+            stored = None
+    if stored is None:
+        seo = seo_for_video(channel, video_id)
+        direction = (seo["titles"][seo.get("best", 0)] if seo.get("titles") else video["title"])
+        made = design_variants(channel, video_id, 1, f"headline idea: {direction}")
+        card = next((m for m in made if m["check"] == "ok"), None)
+        if card is None:
+            raise ValueError("the new card did not pass the thumbnail check")
+        set_on_youtube(channel, video_id, card["file"])
+        result = f"new card from the SEO Expert's title: {direction}"
+    conn = _health_conn()
+    try:
+        conn.execute("UPDATE thumb_health SET state = 'ok', note = ?, fixed_at = ? WHERE channel = ? AND video_id = ?",
+                     (result[:200], datetime.now(timezone.utc).isoformat(timespec="seconds"), channel.id, video_id))
+        conn.commit()
+    finally:
+        conn.close()
+    return result
+
+
+def fix_all_thumbnails(channel, limit: int = 5) -> list[str]:
+    notes = []
+    for row in [r for r in thumbnail_health(channel.id) if r["problem"]][:limit]:
+        try:
+            notes.append(f"{row['title'][:50]}: {fix_thumbnail(channel, row['video_id'])}")
+        except Exception as exc:
+            notes.append(f"{row['title'][:50]}: not fixed ({str(exc)[:120]})")
+    return notes
+
+
+# ------------------------------------------------------------------ one competitor video, in depth
+
+def _vision_json(prompt: str, image: bytes | None) -> dict:
+    """Gemini with the thumbnail attached (it reads pictures); text-only writers if that fails."""
+    import base64
+    import urllib.request
+
+    from .genre_topics import _extract_json, gemini_keys
+
+    if image:
+        for model in [*SEO_MODELS, settings.gemini_model]:
+            for key in gemini_keys():
+                body = json.dumps({
+                    "contents": [{"parts": [{"text": prompt},
+                                            {"inline_data": {"mime_type": "image/jpeg",
+                                                             "data": base64.b64encode(image).decode()}}]}],
+                    "generationConfig": {"responseMimeType": "application/json", "temperature": 0.7},
+                }).encode("utf-8")
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}"
+                try:
+                    with urllib.request.urlopen(urllib.request.Request(
+                            url, data=body, headers={"Content-Type": "application/json"}), timeout=120) as r:
+                        payload = json.loads(r.read())
+                    result = _extract_json(payload["candidates"][0]["content"]["parts"][0]["text"])
+                    result["saw_thumbnail"] = True
+                    return result
+                except Exception as exc:
+                    print(f"[competitors] vision with {model} failed: {str(exc)[:120]}")
+    result = _ai(prompt + "\n(The thumbnail image could not be attached; judge it from the title only.)",
+                 strong=True)
+    result["saw_thumbnail"] = False
+    return result
+
+
+def analyse_competitor_video(channel, video_id: str) -> dict:
+    """Why one competitor video works: hook, title, SEO, thumbnail; and how we beat it."""
+    import urllib.request
+
+    from .competitors import _conn as comp_conn
+    from .youtube_upload import _youtube
+
+    if not re.fullmatch(r"[A-Za-z0-9_-]{6,20}", video_id or ""):
+        raise ValueError("bad video id")
+    youtube = _youtube(channel.client_secret_path, channel.token_path)
+    items = youtube.videos().list(part="snippet,statistics,contentDetails", id=video_id).execute().get("items") or []
+    if not items:
+        raise ValueError("that video is not available")
+    v = items[0]
+    snip, stats = v["snippet"], v.get("statistics", {})
+    conn = comp_conn()
+    try:
+        row = conn.execute("SELECT ratio FROM competitor_videos WHERE channel = ? AND video_id = ?",
+                           (channel.id, video_id)).fetchone()
+    finally:
+        conn.close()
+    ratio = float(row["ratio"]) if row else 0.0
+    image = None
+    for name in ("maxresdefault", "hqdefault"):
+        try:
+            with urllib.request.urlopen(f"https://i.ytimg.com/vi/{video_id}/{name}.jpg", timeout=20) as r:
+                image = r.read()
+            break
+        except Exception:
+            continue
+    seconds = _duration(v["contentDetails"].get("duration", ""))
+    chapters = [line for line in snip.get("description", "").splitlines() if re.match(r"^\s*\d{1,2}:\d{2}", line)]
+    facts = (f'Video: "{snip.get("title")}" by {snip.get("channelTitle")}\n'
+             f"Published {snip.get('publishedAt', '')[:10]}, {seconds // 60}:{seconds % 60:02d} long "
+             f"({'Short' if 0 < seconds <= 180 else 'long video'}).\n"
+             f"Views {stats.get('viewCount')}, likes {stats.get('likeCount')}, comments {stats.get('commentCount')}; "
+             f"{ratio:.1f}x the channel's usual views per day.\n"
+             f"Tags: {', '.join(snip.get('tags') or []) or 'none'}\n"
+             f"Chapters: {' | '.join(chapters[:12]) or 'none'}\n"
+             f"Description (start):\n{snip.get('description', '')[:1500]}")
+    result = _vision_json(
+        "You are a senior YouTube strategist. Explain precisely why this competitor video is getting views, "
+        "then how OUR channel can make a clearly better, original video on the same subject. Never copy their "
+        "title, lines or thumbnail; everything for us must be our own and truthful (speculation as a question). "
+        "Do not identify any person in the thumbnail by their face: describe expression, pose and framing "
+        "only (a name is fine only if it is written in the title or on the image).\n\n"
+        f"{_channel_brief(channel)}\n\n{facts}\n\nThe attached image is their thumbnail.\n\n"
+        "Return JSON only:\n"
+        '{"verdict": "<one sentence: the main reason it works>", '
+        '"hook": {"promise": "<what the title+thumbnail promise the viewer>", "type": "<curiosity|fear|awe|urgency|...>", '
+        '"likely_opening": "<what the first 10 seconds most likely say, inferred>"}, '
+        '"title": {"formula": "<pattern>", "power_words": ["..."], "length_chars": <n>}, '
+        '"thumbnail": {"text": "<words on it>", "faces_or_subject": "<expression, pose, framing; no identification from faces>", "emotion": "...", "colours": "...", '
+        '"why_it_gets_clicks": "..."}, '
+        '"seo": {"main_keyword": "...", "keywords_in_title": ["..."], "tags_strategy": "...", '
+        '"description_strategy": "..."}, '
+        '"what_we_can_do_better": ["..."], '
+        '"our_video": {"title": "<our original title>", "hook": "<our first spoken line, under 20 words>", '
+        '"thumbnail_text": "<2-4 words>", "angle": "<what makes ours different and better>"}}',
+        image)
+    result.update({"video_id": video_id, "their_title": snip.get("title"), "channel_title": snip.get("channelTitle"),
+                   "views": int(stats.get("viewCount", 0) or 0), "ratio": ratio})
+    _save(channel.id, "competitor_video", result, target=video_id, title=str(snip.get("title")))
+    return result

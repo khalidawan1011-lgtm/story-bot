@@ -166,6 +166,18 @@ def run_channel(channel) -> list[str]:
     if switch["thumbnails"] and getattr(channel, "thumbnail_style", "") in ai_studio.EDITABLE:
         from .pending_uploads import thumbnail_upload_allowed
 
+        # First the health check: a frame, a Shorts-shelf frame or someone
+        # else's card on a video is fixed before anything is redesigned.
+        if thumbnail_upload_allowed(channel.id):
+            try:
+                counts = ai_studio.check_thumbnails(channel)
+                fixed = ai_studio.fix_all_thumbnails(channel, limit=3)
+                for note in fixed:
+                    _log(channel.id, "thumb_fix", "", note[:60], note)
+                if fixed:
+                    notes.append(f"[autopilot] {channel.id}: thumbnail check {counts}; fixed {len(fixed)}")
+            except Exception as exc:
+                notes.append(f"[autopilot] {channel.id}: thumbnail check failed: {exc}")
         room = THUMBS_PER_DAY - _done_today(channel.id, "thumbnail")
         if not thumbnail_upload_allowed(channel.id):
             room = 0

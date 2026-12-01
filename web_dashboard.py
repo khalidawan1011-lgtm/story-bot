@@ -374,6 +374,7 @@ def home():
         github=github_identity.identity(),
         bot_api=_bot_api_view(),
         qa=_qa_view(),
+        phone=_phone_view(),
         studio=_studio_view(ch),
         stats={"topics": len(topics), "videos": len(vids), "uploaded": uploaded,
                "today": videos_generated_today_count(ch.id)},
@@ -681,6 +682,85 @@ def studio_competitor_hooks():
     start_job(f"[{ch.id}] Competitor hooks", job)
     flash("Analysing the competitors' best videos; the report appears here when the job is done.", "ok")
     return _back(ch, "rivals")
+
+
+# ------------------------------------------------------------------ phone notifications (Telegram)
+def _set_env(values: dict[str, str]) -> None:
+    """Write KEY=value lines into .env (replacing existing ones) and apply them now."""
+    path = settings.root / ".env"
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    done = set()
+    for i, line in enumerate(lines):
+        key = line.split("=", 1)[0].strip()
+        if key in values:
+            lines[i] = f"{key}={values[key]}"
+            done.add(key)
+    lines += [f"{k}={v}" for k, v in values.items() if k not in done]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    for key, value in values.items():
+        os.environ[key] = value
+        attr = key.lower()
+        if hasattr(settings, attr):
+            try:
+                setattr(settings, attr, value)
+            except Exception:
+                object.__setattr__(settings, attr, value)
+
+
+def _phone_view() -> dict:
+    from src.notifier import is_configured
+
+    return {"token": bool(settings.telegram_bot_token), "chat": bool(settings.telegram_chat_id),
+            "ready": is_configured()}
+
+
+@app.post("/phone/token")
+def phone_token():
+    from src.notifier import api
+
+    ch = current_channel()
+    token = (request.form.get("token") or "").strip()
+    _set_env({"TELEGRAM_BOT_TOKEN": token})
+    try:
+        me = api("getMe", {}).get("result", {})
+        flash(f"Bot found: @{me.get('username')}. Now open it in Telegram, press Start, then press Connect & test.", "ok")
+    except Exception as exc:
+        flash(f"That token did not work: {exc}", "error")
+    return redirect(url_for("home", channel=ch.id, _anchor="system"))
+
+
+@app.post("/phone/connect")
+def phone_connect():
+    from src.notifier import api, notify
+
+    ch = current_channel()
+    try:
+        updates = api("getUpdates", {"timeout": 0}).get("result", [])
+        chats = [u.get("message", {}).get("chat", {}) for u in updates if u.get("message")]
+        chat = next((c for c in reversed(chats) if c.get("type") == "private"), None)
+        if not chat:
+            raise ValueError("no message from you yet: open your bot in Telegram and press Start (or send hi)")
+        _set_env({"TELEGRAM_CHAT_ID": str(chat["id"])})
+        ok = notify("✅ Story Bot is connected. Uploads, Video QA holds (with Approve / Reject) and "
+                    "autopilot changes will come here. Send /status any time.")
+        flash("Connected: a test message was sent to your phone." if ok else "Saved, but the test message failed.",
+              "ok" if ok else "error")
+    except Exception as exc:
+        flash(f"Not connected: {exc}", "error")
+    return redirect(url_for("home", channel=ch.id, _anchor="system"))
+
+
+@app.post("/phone/to-github")
+def phone_to_github():
+    import subprocess as _sp
+    import sys as _sys
+
+    ch = current_channel()
+    result = _sp.run([_sys.executable, "scripts/setup_github_actions.py"], cwd=settings.root,
+                     capture_output=True, text=True, timeout=300)
+    flash("GitHub runs will now send notifications and read your Approve / Reject presses." if result.returncode == 0
+          else f"Could not update GitHub: {(result.stderr or result.stdout)[-300:]}", "ok" if result.returncode == 0 else "error")
+    return redirect(url_for("home", channel=ch.id, _anchor="system"))
 
 
 @app.post("/bot-api/key-create")
@@ -3636,6 +3716,28 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
   </section>
   <section class="dash-section" id="section-system">
   <div class="section-head"><h2>System &amp; Storage</h2><div class="muted">Images, API limits, backup and background jobs</div></div>
+  <div class="card" style="margin-bottom:18px">
+    <div class="row" style="justify-content:space-between;gap:12px">
+      <div><strong>📱 Phone notifications (Telegram)</strong>
+        <span class="chip">{{ '✅ connected' if phone.ready else '❌ not connected' }}</span>
+        <div class="hint">Har upload, Video QA ki roki hui ya review wali video (Approve / Reject buttons ke sath), aur autopilot ke badlaav aap ke phone par. Telegram mein /status bhejein to aaj ka haal aata hai.</div></div>
+    </div>
+    <ol class="hint" style="margin:10px 0 6px 18px;line-height:1.8">
+      <li>Telegram mein <a href="https://t.me/BotFather" target="_blank">@BotFather</a> kholein → <b>/newbot</b> → naam dein → jo token mile woh yahan paste karein.</li>
+      <li>BotFather ke diye link se apna naya bot kholein aur <b>Start</b> dabayein.</li>
+      <li><b>Connect &amp; test</b> dabayein: phone par test message aayega.</li>
+      <li><b>Send to GitHub</b> dabayein, taa ke roz ke GitHub runs bhi message bhejein aur aap ke Approve parhein.</li>
+    </ol>
+    <form method="post" action="/phone/token" class="row" style="gap:8px">
+      <input type="hidden" name="channel" value="{{ch.id}}">
+      <input type="password" name="token" placeholder="{{ 'Token saved - paste a new one to replace' if phone.token else 'Bot token from @BotFather' }}" style="flex:1;min-width:260px" required>
+      <button class="ghost sm" type="submit">Save token</button>
+    </form>
+    <div class="row" style="gap:8px;margin-top:8px">
+      <form method="post" action="/phone/connect"><input type="hidden" name="channel" value="{{ch.id}}"><button class="green sm" type="submit" {{ '' if phone.token else 'disabled' }}>Connect &amp; test</button></form>
+      <form method="post" action="/phone/to-github" onsubmit="return confirm('Send the Telegram settings (with the other private files) to GitHub?')"><input type="hidden" name="channel" value="{{ch.id}}"><button class="ghost sm" type="submit" {{ '' if phone.ready else 'disabled' }}>Send to GitHub</button></form>
+    </div>
+  </div>
   <div class="card" style="margin-bottom:18px">
     <form method="post" action="/automation" class="row" style="justify-content:space-between;align-items:center;gap:12px">
       <input type="hidden" name="channel" value="{{ch.id}}">

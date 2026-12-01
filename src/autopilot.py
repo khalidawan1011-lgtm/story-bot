@@ -194,4 +194,10 @@ def run_all() -> list[str]:
         if not channel.token_path.exists():
             continue
         notes += run_channel(channel)
+    changed = [n.replace("[autopilot] ", "• ") for n in notes
+               if ("->" in n or "new thumbnail" in n or "cleared of filler" in n or "measured" in n)]
+    if changed:
+        from .notifier import notify
+
+        notify("🤖 Autopilot today\n" + "\n".join(changed)[:3500])
     return notes

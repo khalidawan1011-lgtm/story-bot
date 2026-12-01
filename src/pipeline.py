@@ -648,6 +648,13 @@ def run_pipeline(
         link_video(qa_id, int(video_db_id))
     except Exception as exc:
         print(f"[qa] report not linked to the video: {exc}")
+    try:
+        from .notifier import video_event
+
+        video_event(getattr(channel, "name", channel_id), str(metadata["title"]), status, video_url,
+                    qa=qa, qa_id=qa_id)
+    except Exception as exc:
+        print(f"[notify] skipped: {exc}")
     # Cross-posting follows the same rule as YouTube: a build-only run, a video
     # held for approval, or one that failed its checks is never posted anywhere.
     if upload and quality_report["passed"] and not approval_required \

@@ -133,6 +133,12 @@ jobs:
           echo "FFMPEG_BIN=$(which ffmpeg)"   >> .env
           echo "FFPROBE_BIN=$(which ffprobe)" >> .env
 
+      # Approve / Reject pressed on the phone since the last run (Telegram):
+      # read first, so an approved video uploads in this same run.
+      - name: Read Telegram approvals
+        continue-on-error: true
+        run: python -m src.cli telegram
+
       - name: Show what each channel is allowed to upload today
         run: python -m src.cli quota-status
 

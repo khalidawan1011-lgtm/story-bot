@@ -93,3 +93,4 @@ data/api_keys.json
 data/connected_bots.json
 remotion/node_modules/
 remotion/out/
+data/telegram_offset.json

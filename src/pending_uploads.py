@@ -675,6 +675,13 @@ def _qa_gate(video_id: int, row, lesson, channel, video_path: Path, metadata: di
     else:
         verdict, line = done[0], f"QA {done[0]} (see the Video QA tab)"
     status = "quality_failed" if verdict == "blocked" else "awaiting_approval"
+    if done is None:
+        try:
+            from .notifier import video_event
+
+            video_event(channel.name, str(row["title"] or row["topic"]), status, qa=qa, qa_id=qa_id)
+        except Exception as exc:
+            print(f"[notify] skipped: {exc}")
     conn = sqlite3.connect(settings.db_path)
     try:
         conn.execute("UPDATE videos SET status = ?, error = ?, upload_progress = 0 WHERE id = ? AND video_url IS NULL",

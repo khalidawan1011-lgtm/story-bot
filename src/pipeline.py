@@ -389,6 +389,11 @@ def run_pipeline(
 
         # Before the music, so the music plays under the outro too.
         video_path = add_end_screen(video_path, run_dir, channel)
+    # Hits, whooshes and an ambient bed from the real scene times
+    # (sound_design.py); the music goes on top and ducks under the voice.
+    from .sound_design import add_sound_design
+
+    video_path = add_sound_design(video_path, run_dir, channel)
     video_path = add_background_music(
         video_path, run_dir, seed_text=lesson.topic_key, channel=channel, lesson=lesson,
     )

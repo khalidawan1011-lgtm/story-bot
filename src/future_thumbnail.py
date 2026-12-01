@@ -553,7 +553,35 @@ def compose_for_lesson(lesson, out: Path, channel, content_type: str = "long",
 
         raise ThumbnailNotReady("no picture could be made (the image services are out of quota or down); the video waits and its thumbnail is made again on a later run")
     compose = compose_short if vertical else compose_long
-    return _compose_checked(compose, plan, visual, out, channel, "short" if vertical else "long")
+    kind = "short" if vertical else "long"
+    _compose_checked(compose, plan, visual, out, channel, kind)
+    # An AI headline can stay off-style after every size correction (a video
+    # waited 5 days on that); the headline taken from the title usually fits, so
+    # try it on the same picture and keep whichever card scores better.
+    import json
+    import shutil
+
+    style_file = out.with_suffix(".style.json")
+    try:
+        first = json.loads(style_file.read_text(encoding="utf-8"))
+    except Exception:
+        first = {}
+    simple = fallback_plan(lesson.title, vertical)
+    if first.get("ok") is False and {plan.get("top"), plan.get("big")} != {simple["top"], simple["big"]}:
+        print("[future-thumb] AI headline is off-style; trying the headline from the title")
+        alt = out.with_name(out.stem + "_title" + out.suffix)
+        _compose_checked(compose, simple, visual, alt, channel, kind)
+        alt_style = alt.with_suffix(".style.json")
+        try:
+            second = json.loads(alt_style.read_text(encoding="utf-8"))
+        except Exception:
+            second = {}
+        if second.get("ok") or (second.get("score") or 0) > (first.get("score") or 0):
+            shutil.copyfile(alt, out)
+            shutil.copyfile(alt_style, style_file)
+        alt.unlink(missing_ok=True)
+        alt_style.unlink(missing_ok=True)
+    return out
 
 
 def _compose_checked(compose, plan, visual, out: Path, channel, kind: str) -> Path:

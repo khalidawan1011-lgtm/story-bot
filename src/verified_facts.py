@@ -277,6 +277,18 @@ _SUGGEST_BRIEF = {
         "Wikipedia article (e.g. 'Compound interest', 'Credit score in the United States', "
         "'Debt snowball method', 'Dot-com bubble'). No individual stocks, coins or companies to buy."
     ),
+    # Pastveil ("history mysteries") once got Sir Donald Bradman from the
+    # default heroes-and-sports brief; a mystery channel asks for mysteries.
+    "mysteries": (
+        "Name 15 real, well-documented historical mysteries for a history mystery channel: "
+        "famous disappearances (people, ships, aircraft, expeditions), lost treasures and lost "
+        "cities, strange ancient artefacts and undeciphered texts, unexplained historical events "
+        "and unsolved puzzles of the past. Each must be the exact title of its own English "
+        "Wikipedia article (e.g. 'Roanoke Colony', 'Voynich manuscript', 'Antikythera mechanism', "
+        "'Dyatlov Pass incident', 'Mary Celeste'). Settled history only, before 1990. No sports "
+        "or entertainment figures, no conspiracy theories, cryptids, aliens or pseudo-archaeology, "
+        "no cases whose victims were children."
+    ),
     "celebrity": (
         "Name 15 real, famous, well-documented celebrities from the United States or Europe only: "
         "film and TV stars, musicians, sports stars, models. Born there or best known as its "

@@ -55,6 +55,12 @@ def _conn() -> sqlite3.Connection:
     for column in ("avatar TEXT", "subs INTEGER", "handle TEXT"):
         if column.split()[0] not in have:
             conn.execute(f"ALTER TABLE competitor_channels ADD COLUMN {column}")
+    # The start of the description and the tags: public, and what the
+    # Competitors tab's hook analysis reads (ai_studio.competitor_hooks).
+    have = {row[1] for row in conn.execute("PRAGMA table_info(competitor_videos)")}
+    for column in ("description TEXT", "tags TEXT"):
+        if column.split()[0] not in have:
+            conn.execute(f"ALTER TABLE competitor_videos ADD COLUMN {column}")
     return conn
 
 
@@ -178,14 +184,17 @@ def refresh(channel, force: bool = False) -> list[str]:
                     ratio = per_day / usual if usual else 0.0
                     conn.execute(
                         """INSERT INTO competitor_videos (channel, video_id, competitor_id, competitor_name, title,
-                               views, published_at, short, ratio, fetched_at)
-                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                               views, published_at, short, ratio, fetched_at, description, tags)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                            ON CONFLICT(channel, video_id) DO UPDATE SET views=excluded.views,
-                               ratio=excluded.ratio, fetched_at=excluded.fetched_at, title=excluded.title""",
+                               ratio=excluded.ratio, fetched_at=excluded.fetched_at, title=excluded.title,
+                               description=excluded.description, tags=excluded.tags""",
                         (channel.id, video["id"], cid, name, video["snippet"]["title"], views,
                          published.isoformat(),
                          1 if _duration_seconds(video["contentDetails"].get("duration", "")) <= 180 else 0,
-                         round(ratio, 2) if age >= MIN_AGE else 0.0, now.isoformat()),
+                         round(ratio, 2) if age >= MIN_AGE else 0.0, now.isoformat(),
+                         str(video["snippet"].get("description") or "")[:600],
+                         ", ".join(video["snippet"].get("tags") or [])[:400]),
                     )
                 conn.execute(
                     """INSERT INTO competitor_channels (channel, url, competitor_id, name, uploads, error, fetched_at,

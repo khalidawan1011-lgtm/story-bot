@@ -976,6 +976,15 @@ def _render_and_join(lesson: Lesson, audio_path: Path, output_path: Path, run_di
             content_type, edge_fades=not transition, reuse_from=reuse_from,
         ))
 
+    # Motion graphics (Remotion) over the hook scene and one dated scene; a
+    # failure leaves the scenes as they were (motion_graphics.py).
+    try:
+        from .motion_graphics import apply as add_motion_graphics
+
+        add_motion_graphics(lesson, channel, content_type, run_dir, scene_files)
+    except Exception as exc:
+        print(f"[motion] skipped: {exc}")
+
     if transition and len(scene_files) > 1:
         for attempt_transition in (transition, 0.0):
             try:

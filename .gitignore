@@ -91,3 +91,5 @@ data/github_identity.json
 # Bot API: key hashes and other bots' keys (src/bot_api.py)
 data/api_keys.json
 data/connected_bots.json
+remotion/node_modules/
+remotion/out/

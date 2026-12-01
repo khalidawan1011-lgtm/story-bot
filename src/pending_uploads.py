@@ -1073,6 +1073,7 @@ def keep_pending_files(dest: Path) -> list[str]:
         files = [Path(str(thumbnail_path or ""))]
         if not video_url:
             files.append(Path(str(video_path or "")))  # a video already on YouTube only needs its card
+            files.append(Path(str(video_path or "")).with_name("scene_timings.json"))  # its real chapters
         for source in files:
             from .github_artifacts import KEPT_FILES
 

@@ -22,7 +22,7 @@ from pathlib import Path
 
 # Long videos are uploaded as video_with_end_screen.mp4; leaving that name out
 # meant a long video that had to wait was never kept, and was lost next run.
-KEPT_FILES = ("video.mp4", "video_with_end_screen.mp4", "thumbnail.jpg")
+KEPT_FILES = ("video.mp4", "video_with_end_screen.mp4", "thumbnail.jpg", "scene_timings.json")
 
 
 class _DropAuthOnRedirect(urllib.request.HTTPRedirectHandler):

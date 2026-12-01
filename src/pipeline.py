@@ -19,7 +19,9 @@ from .visuals import create_thumbnail, resolve_scene_image
 
 def _cleanup_run(run_dir: Path) -> None:
     """Delete big disposable render files; keep the final video, thumbnail, subtitles."""
-    keep = {"video.mp4", "thumbnail.jpg", "subtitles.srt"}
+    # scene_timings.json gives a video uploaded later its real chapters, and the
+    # QA report stays with the video it describes (both a few KB).
+    keep = {"video.mp4", "thumbnail.jpg", "subtitles.srt", "scene_timings.json", "qa_report.json"}
     try:
         for f in run_dir.iterdir():
             if f.is_file() and f.name not in keep:

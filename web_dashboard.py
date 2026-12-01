@@ -2827,6 +2827,7 @@ PAGE = r"""
   {% endmacro %}
   <nav class="section-nav" aria-label="Dashboard sections">
     <button type="button" data-section="overview" class="active">🏠 Overview</button>
+    <button type="button" data-section="setup">🛠 Setup</button>
     <button type="button" data-section="connections">🔗 Connections</button>
     <button type="button" data-section="create">🎬 Create Videos</button>
     <button type="button" data-section="analytics">📊 Analytics &amp; Queue</button>
@@ -3068,6 +3069,80 @@ PAGE = r"""
   <div class="flash error"><strong>YouTube uploads are temporarily paused.</strong> Video creation still continues and finished videos appear below; YouTube upload/retry will wait until <strong>{{upload_pause[1]|localdt}}</strong>. Reason: {{upload_pause[0]}}</div>
   {% endif %}
 
+
+  <div class="card" style="margin-bottom:18px">
+    <div>
+      <strong>YouTube channels for {{ch.name}}</strong>
+      <div class="hint">{{ch.name}} can publish to as many YouTube channels as you like. Each one gets its <b>own topics</b> — the same video is never sent to two of them, so YouTube never sees reused content.</div>
+      {% if api.youtube_project.independent %}
+        <div class="hint" style="color:var(--ok)"><strong>Independent YouTube API project active</strong> for {{ch.name}}.</div>
+      {% else %}
+        <div class="hint" style="color:#ffd27a"><strong>Google quota is shared with:</strong> {{api.youtube_project.shared_with|join(', ')}}. Give an account its own OAuth JSON below for a truly separate quota.</div>
+      {% endif %}
+    </div>
+    <table style="width:100%;margin-top:12px;border-collapse:collapse">
+      <tr style="text-align:left;color:var(--muted);font-size:13px">
+        <th style="padding:6px 8px">Account</th><th style="padding:6px 8px">YouTube channel</th>
+        <th style="padding:6px 8px">Channel Gmail <span class="hint">(YouTube channel)</span></th>
+        <th style="padding:6px 8px">Quota Gmail <span class="hint">(Google Cloud project)</span></th>
+        <th style="padding:6px 8px">Today</th><th style="padding:6px 8px">Status</th><th></th>
+      </tr>
+      {% for a in accounts %}
+      <tr style="border-top:1px solid var(--line)">
+        <td style="padding:8px"><span class="chip">{{a.id}}</span></td>
+        <td style="padding:8px">{{a.name}}</td>
+        <td style="padding:8px">{% if a.email %}<span class="email">{{a.email}}</span>{% elif a.connected %}<span class="hint">not saved — press Reconnect once to show it</span>{% else %}<span class="hint">—</span>{% endif %}</td>
+        <td style="padding:8px">{% if a.project %}<form method="post" action="/project-email" class="row" style="gap:6px;align-items:center;flex-wrap:nowrap"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="project" value="{{a.project}}"><input name="email" type="email" value="{{a.project_email}}" placeholder="project owner's Gmail" style="width:210px;padding:4px 8px;font-size:13px"><button class="ghost sm" type="submit">Save</button></form><div class="hint" style="margin-top:3px">project: {{a.project}}</div>{% else %}<span class="hint">no OAuth JSON found</span>{% endif %}</td>
+        <td style="padding:8px">{{a.used_today}} / {{a.limit}}</td>
+        <td style="padding:8px">{% if a.connected %}<span style="color:var(--ok)">● Connected</span>{% else %}<span style="color:var(--warn)">● Not connected</span>{% endif %}</td>
+        <td style="padding:8px"><div class="row" style="justify-content:flex-end">
+          <form method="post" action="/connect"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="account" value="{{a.id}}"><button class="{{'ghost' if a.connected else 'green'}} sm" type="submit">🔗 {{'Reconnect' if a.connected else 'Connect & verify'}}</button></form>
+          {% if a.connected %}<form method="post" action="/disconnect" onsubmit="return confirm('Disconnect {{a.name}}?')"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="account" value="{{a.id}}"><button class="ghost sm" type="submit">Disconnect</button></form>{% endif %}
+          {% if a.id != 'main' %}<form method="post" action="/account-remove" onsubmit="return confirm('Remove {{a.id}} from {{ch.name}}?')"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="account" value="{{a.id}}"><button class="red sm" type="submit">Remove</button></form>{% endif %}
+        </div></td>
+      </tr>
+      {% endfor %}
+    </table>
+    <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line)">
+      <form method="post" action="/account-add" class="row" style="align-items:center;gap:12px">
+        <input type="hidden" name="channel" value="{{ch.id}}">
+        <button class="green" type="submit">➕ Connect another YouTube channel</button>
+        <span class="hint">One click — Google opens, you pick the channel, and it appears in the list above. No names or ids to fill in.</span>
+      </form>
+      <details style="margin-top:10px">
+        <summary class="hint" style="cursor:pointer">Advanced: give this new channel its own upload quota</summary>
+        <form method="post" action="/account-add" class="row" style="margin-top:10px;align-items:flex-end;gap:10px">
+          <input type="hidden" name="channel" value="{{ch.id}}">
+          <label style="flex:0 0 150px">Account id <span class="hint">(optional)</span><input name="account" placeholder="auto" pattern="[a-z0-9][a-z0-9_-]*"></label>
+          <label style="flex:1 1 260px">Own OAuth JSON file <span class="hint">(from a separate Cloud project)</span><input name="client_secret" placeholder="client_secret_{{ch.id}}_ch2.json"></label>
+          <button type="submit">Add &amp; connect</button>
+        </form>
+        <div class="hint" style="margin-top:8px">Accounts sharing one OAuth JSON also share its daily upload quota. Put the JSON file in the app folder first, then type its filename here.</div>
+      </details>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:18px">
+    <form method="post" action="/youtube-project" enctype="multipart/form-data" class="row" id="own-project">
+      <input type="hidden" name="channel" value="{{ch.id}}">
+      <label class="field">Separate Google OAuth JSON for {{ch.name}}
+        <input type="file" name="client_secret_file" accept=".json,application/json" required>
+      </label>
+      <button class="ghost sm" type="submit">Save Separate Project</button>
+      <a href="https://console.cloud.google.com/apis/credentials" target="_blank" class="hint">Open Google Cloud credentials guide ↗</a>
+    </form>
+  </div>
+
+  <div class="grid stats">
+    <div class="card stat"><div class="n">{{stats.topics}}</div><div class="l">Topics</div></div>
+    <div class="card stat"><div class="n">{{stats.videos}}</div><div class="l">Videos</div></div>
+    <div class="card stat"><div class="n">{{stats.uploaded}}</div><div class="l">Uploaded</div></div>
+    <div class="card stat"><div class="n">{{stats.today}}</div><div class="l">Today</div></div>
+  </div>
+
+  </section>
+  <section class="dash-section" id="section-setup">
+  <div class="section-head"><h2>Setup</h2><div class="muted">{{ch.name}}: daily time, language, Google Cloud project, YouTube login and GitHub</div></div>
   <div class="card setup-card" id="yt-setup" style="margin-bottom:18px">
     <strong>Setup for {{ch.name}}</strong>
     <div class="hint">Three steps. When all three are green, GitHub makes and uploads this channel's videos every day, even with this PC off.</div>
@@ -3187,77 +3262,6 @@ PAGE = r"""
     </details>
     {% endif %}
   </div>
-
-  <div class="card" style="margin-bottom:18px">
-    <div>
-      <strong>YouTube channels for {{ch.name}}</strong>
-      <div class="hint">{{ch.name}} can publish to as many YouTube channels as you like. Each one gets its <b>own topics</b> — the same video is never sent to two of them, so YouTube never sees reused content.</div>
-      {% if api.youtube_project.independent %}
-        <div class="hint" style="color:var(--ok)"><strong>Independent YouTube API project active</strong> for {{ch.name}}.</div>
-      {% else %}
-        <div class="hint" style="color:#ffd27a"><strong>Google quota is shared with:</strong> {{api.youtube_project.shared_with|join(', ')}}. Give an account its own OAuth JSON below for a truly separate quota.</div>
-      {% endif %}
-    </div>
-    <table style="width:100%;margin-top:12px;border-collapse:collapse">
-      <tr style="text-align:left;color:var(--muted);font-size:13px">
-        <th style="padding:6px 8px">Account</th><th style="padding:6px 8px">YouTube channel</th>
-        <th style="padding:6px 8px">Channel Gmail <span class="hint">(YouTube channel)</span></th>
-        <th style="padding:6px 8px">Quota Gmail <span class="hint">(Google Cloud project)</span></th>
-        <th style="padding:6px 8px">Today</th><th style="padding:6px 8px">Status</th><th></th>
-      </tr>
-      {% for a in accounts %}
-      <tr style="border-top:1px solid var(--line)">
-        <td style="padding:8px"><span class="chip">{{a.id}}</span></td>
-        <td style="padding:8px">{{a.name}}</td>
-        <td style="padding:8px">{% if a.email %}<span class="email">{{a.email}}</span>{% elif a.connected %}<span class="hint">not saved — press Reconnect once to show it</span>{% else %}<span class="hint">—</span>{% endif %}</td>
-        <td style="padding:8px">{% if a.project %}<form method="post" action="/project-email" class="row" style="gap:6px;align-items:center;flex-wrap:nowrap"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="project" value="{{a.project}}"><input name="email" type="email" value="{{a.project_email}}" placeholder="project owner's Gmail" style="width:210px;padding:4px 8px;font-size:13px"><button class="ghost sm" type="submit">Save</button></form><div class="hint" style="margin-top:3px">project: {{a.project}}</div>{% else %}<span class="hint">no OAuth JSON found</span>{% endif %}</td>
-        <td style="padding:8px">{{a.used_today}} / {{a.limit}}</td>
-        <td style="padding:8px">{% if a.connected %}<span style="color:var(--ok)">● Connected</span>{% else %}<span style="color:var(--warn)">● Not connected</span>{% endif %}</td>
-        <td style="padding:8px"><div class="row" style="justify-content:flex-end">
-          <form method="post" action="/connect"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="account" value="{{a.id}}"><button class="{{'ghost' if a.connected else 'green'}} sm" type="submit">🔗 {{'Reconnect' if a.connected else 'Connect & verify'}}</button></form>
-          {% if a.connected %}<form method="post" action="/disconnect" onsubmit="return confirm('Disconnect {{a.name}}?')"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="account" value="{{a.id}}"><button class="ghost sm" type="submit">Disconnect</button></form>{% endif %}
-          {% if a.id != 'main' %}<form method="post" action="/account-remove" onsubmit="return confirm('Remove {{a.id}} from {{ch.name}}?')"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="account" value="{{a.id}}"><button class="red sm" type="submit">Remove</button></form>{% endif %}
-        </div></td>
-      </tr>
-      {% endfor %}
-    </table>
-    <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line)">
-      <form method="post" action="/account-add" class="row" style="align-items:center;gap:12px">
-        <input type="hidden" name="channel" value="{{ch.id}}">
-        <button class="green" type="submit">➕ Connect another YouTube channel</button>
-        <span class="hint">One click — Google opens, you pick the channel, and it appears in the list above. No names or ids to fill in.</span>
-      </form>
-      <details style="margin-top:10px">
-        <summary class="hint" style="cursor:pointer">Advanced: give this new channel its own upload quota</summary>
-        <form method="post" action="/account-add" class="row" style="margin-top:10px;align-items:flex-end;gap:10px">
-          <input type="hidden" name="channel" value="{{ch.id}}">
-          <label style="flex:0 0 150px">Account id <span class="hint">(optional)</span><input name="account" placeholder="auto" pattern="[a-z0-9][a-z0-9_-]*"></label>
-          <label style="flex:1 1 260px">Own OAuth JSON file <span class="hint">(from a separate Cloud project)</span><input name="client_secret" placeholder="client_secret_{{ch.id}}_ch2.json"></label>
-          <button type="submit">Add &amp; connect</button>
-        </form>
-        <div class="hint" style="margin-top:8px">Accounts sharing one OAuth JSON also share its daily upload quota. Put the JSON file in the app folder first, then type its filename here.</div>
-      </details>
-    </div>
-  </div>
-
-  <div class="card" style="margin-bottom:18px">
-    <form method="post" action="/youtube-project" enctype="multipart/form-data" class="row" id="own-project">
-      <input type="hidden" name="channel" value="{{ch.id}}">
-      <label class="field">Separate Google OAuth JSON for {{ch.name}}
-        <input type="file" name="client_secret_file" accept=".json,application/json" required>
-      </label>
-      <button class="ghost sm" type="submit">Save Separate Project</button>
-      <a href="https://console.cloud.google.com/apis/credentials" target="_blank" class="hint">Open Google Cloud credentials guide ↗</a>
-    </form>
-  </div>
-
-  <div class="grid stats">
-    <div class="card stat"><div class="n">{{stats.topics}}</div><div class="l">Topics</div></div>
-    <div class="card stat"><div class="n">{{stats.videos}}</div><div class="l">Videos</div></div>
-    <div class="card stat"><div class="n">{{stats.uploaded}}</div><div class="l">Uploaded</div></div>
-    <div class="card stat"><div class="n">{{stats.today}}</div><div class="l">Today</div></div>
-  </div>
-
   </section>
   <section class="dash-section" id="section-connections">
   <div class="section-head"><h2>Connections</h2><div class="muted">{{ch.name}}: kaun sa account juda hai aur kya khud post hota hai</div></div>
@@ -4266,9 +4270,9 @@ function showPlatform(name){
 }
 document.querySelectorAll('.platform-tabs button').forEach(x=>x.addEventListener('click',()=>showPlatform(x.dataset.platform)));
 function openPlatform(name){showSection('connections');showPlatform(name);}
-function openSetup(){showSection('overview');const el=document.getElementById('yt-setup');if(el)el.scrollIntoView({behavior:'smooth',block:'start'});}
+function openSetup(){showSection('setup');const el=document.getElementById('yt-setup');if(el)el.scrollIntoView({behavior:'smooth',block:'start'});}
 showPlatform(localStorage.getItem('storybot-platform')||'youtube');function showSection(name){
-  const valid=['overview','connections','create','analytics','library','system','seo','thumbs','rivals','videoqa','botapi'];
+  const valid=['overview','setup','connections','create','analytics','library','system','seo','thumbs','rivals','videoqa','botapi'];
   if(!valid.includes(name)) name='overview';
   document.querySelectorAll('.dash-section').forEach(x=>x.classList.toggle('active',x.id==='section-'+name));
   document.querySelectorAll('.section-nav button').forEach(x=>x.classList.toggle('active',x.dataset.section===name));

@@ -55,6 +55,14 @@ def _hook_text(lesson) -> str:
     return " ".join(str(lesson.scenes[0].label or core).split()[:8])
 
 
+def _subject(lesson) -> str:
+    """'Could Gene Editing Cure Paralysis by 2040?' -> 'Gene Editing Cure Paralysis'."""
+    core = re.sub(r"\s*[|:–—]\s.*$", "", str(lesson.title or "")).strip().rstrip("?")
+    core = re.sub(r"^(could|can|will|would|how|why|what|is|are|did|does)\s+", "", core, flags=re.I)
+    core = re.sub(r"\s+(by|in|before|until)\s+\d{4}$", "", core, flags=re.I)
+    return " ".join(core.split()[:6])
+
+
 def plan(lesson, channel, content_type: str) -> list[tuple[int, str, dict]]:
     """(scene index from 0, composition, props) for this video."""
     style_name, look = _style(channel)
@@ -69,7 +77,7 @@ def plan(lesson, channel, content_type: str) -> list[tuple[int, str, dict]]:
         if style_name == "future":
             future = [y for y in years if now < y <= 2200]
             if future:
-                out.append((index, "YearCounter", {**base, "from": now, "to": future[0], "label": label,
+                out.append((index, "YearCounter", {**base, "from": now, "to": future[0], "label": _subject(lesson),
                                                     "seconds": 2.5}))
                 break
         elif style_name == "mystery":
@@ -83,12 +91,13 @@ def plan(lesson, channel, content_type: str) -> list[tuple[int, str, dict]]:
         title_years = [int(y) for y in re.findall(r"\b(2[0-2][0-9]{2})\b", str(lesson.title)) if now < int(y) <= 2200]
         if title_years:
             out.append((1, "YearCounter", {**base, "from": now, "to": title_years[0],
-                                           "label": " ".join(str(lesson.scenes[1].label or "").split()[:6]),
+                                           "label": _subject(lesson),
                                            "seconds": 2.5}))
     return out
 
 
 def _render(composition: str, props: dict, out: Path) -> Path:
+    out = Path(out).resolve()       # Remotion runs from remotion/, so paths must be absolute
     props_file = out.with_suffix(".json")
     props_file.write_text(json.dumps(props), encoding="utf-8")
     subprocess.run([shutil.which("npx"), "remotion", "render", "src/index.ts", composition, str(out),
@@ -108,13 +117,37 @@ def _overlay(scene_file: Path, overlay: Path, delay: float = 0.2) -> None:
     out.replace(scene_file)
 
 
-def apply(lesson, channel, content_type: str, run_dir: Path, scene_files: list[Path]) -> None:
+def hook_over(video_path: Path, run_dir: Path, text: str, lesson, channel, content_type: str) -> None:
+    """The animated hook over the first seconds of the finished video (after the opener)."""
+    if not available():
+        return
+    folder = Path(run_dir) / "motion"
+    folder.mkdir(exist_ok=True)
+    marker = folder / "video_hook.done"
+    if marker.exists():
+        return
+    try:
+        props = dict(plan(lesson, channel, content_type)[0][2])
+        props["text"] = " ".join(re.sub(r"\s*\|.*$", "", str(text)).split()[:9])
+        overlay = _render("HookTitle", props, folder / "video_HookTitle.webm")
+        _overlay(Path(video_path), overlay)
+        marker.write_text("HookTitle", encoding="utf-8")
+        print(f"[motion] HookTitle over the opener: {props['text']}")
+    except Exception as exc:
+        detail = getattr(exc, "stderr", "") or ""
+        print(f"[motion] hook left out: {exc} {str(detail)[-300:]}")
+
+
+def apply(lesson, channel, content_type: str, run_dir: Path, scene_files: list[Path],
+          skip_hook: bool = False) -> None:
     """Lay the planned overlays over their scene clips (once per scene)."""
     if not available():
         return
     folder = Path(run_dir) / "motion"
     folder.mkdir(exist_ok=True)
     for index, composition, props in plan(lesson, channel, content_type):
+        if skip_hook and composition == "HookTitle":
+            continue
         if index >= len(scene_files):
             continue
         scene_file = Path(scene_files[index])

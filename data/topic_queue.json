@@ -1,4 +1,16 @@
 {
  "_note": "Next videos, written by the dashboard. The daily GitHub run makes them in order; used ones are recorded in the bot's database.",
- "items": []
+ "items": [
+  {
+   "id": "51949ad4b8",
+   "channel": "chronovanta",
+   "title": "TEST topic please ignore",
+   "hook": "",
+   "kind": "short",
+   "source": "owner",
+   "from_title": "",
+   "ratio": 0.0,
+   "added_at": "2026-12-02T14:06:05+00:00"
+  }
+ ]
 }

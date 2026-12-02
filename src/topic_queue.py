@@ -170,7 +170,8 @@ def brief(item: dict) -> str:
         from .competitors import inspiration_brief
 
         return inspiration_brief({"title": item["from_title"], "ratio": float(item.get("ratio") or 1)})
-    text = f"\nMAKE THIS VIDEO ABOUT (the channel owner chose it): {item['title']}.\n"
+    who = "the channel's SEO analysis chose it" if item.get("source") == "seo" else "the channel owner chose it"
+    text = f"\nMAKE THIS VIDEO ABOUT ({who}): {item['title']}.\n"
     if item.get("hook"):
         text += f"Open with this hook, in your own words: {item['hook']}\n"
     text += "Keep it true and inside the channel's rules; you may improve the title wording.\n"

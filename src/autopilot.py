@@ -87,9 +87,10 @@ def recent_log(channel_id: str, limit: int = 30) -> list[dict]:
 def _recently_changed(channel_id: str, field: str) -> set[str]:
     from .seo_data import changes
 
+    # Any change counts, not only one of the same kind: a new thumbnail the
+    # day after a new title (it happened) leaves neither one measurable.
     since = (datetime.now(timezone.utc) - timedelta(days=COOLDOWN_DAYS)).isoformat()
-    return {c["video_id"] for c in changes(channel_id, 500)
-            if c["applied_at"] >= since and field in (c["fields"] or "")}
+    return {c["video_id"] for c in changes(channel_id, 500) if c["applied_at"] >= since}
 
 
 def candidates(channel, videos: list[dict], field: str) -> list[dict]:

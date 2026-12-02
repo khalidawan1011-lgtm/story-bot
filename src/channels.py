@@ -37,6 +37,10 @@ class Channel:
     tone: str = ""
     keywords: tuple = ()
     visuals: str = ""
+    # Picture style for the lines no camera can film (a joke, "if your dog could
+    # talk"): those scenes are drawn in this style instead of stock footage, on
+    # a real-footage channel (stock_video.fun_scenes). Empty = never.
+    fun_style: str = ""
     ideas: tuple = ()
     topic: str = ""
     created_by: str = ""

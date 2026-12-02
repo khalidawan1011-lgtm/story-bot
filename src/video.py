@@ -516,7 +516,22 @@ def _render_scene(scene: Scene, duration: float, output_path: Path, run_dir: Pat
             except Exception as exc:
                 print(f"[video] {output_path.stem}: real photo unavailable ({exc})")
     cinematic = is_cinematic(channel)
-    clip_path = None if real_photo else _scene_clip(scene, duration, output_path, run_dir, channel, content_type)
+    # A line no camera can film (a joke, a talking animal) on a real-footage
+    # channel is drawn in the channel's fun style instead (stock_video.py).
+    fun = False
+    fun_style = str(getattr(channel, "fun_style", "") or "").strip()
+    if fun_style and not reuse_from and not real_photo:
+        from .stock_video import is_fun_scene
+
+        fun = is_fun_scene(scene, run_dir)
+        if fun:
+            import dataclasses
+
+            style = str(getattr(channel, "image_style", "") or "")
+            prompt = str(scene.image_prompt or scene.label)
+            prompt = prompt.replace(style, fun_style) if style and style in prompt else f"{prompt}, {fun_style}"
+            scene = dataclasses.replace(scene, image_prompt=prompt)
+    clip_path = None if (real_photo or fun) else _scene_clip(scene, duration, output_path, run_dir, channel, content_type)
     if clip_path:
         clips = [clip_path]
         if cinematic:
@@ -545,7 +560,7 @@ def _render_scene(scene: Scene, duration: float, output_path: Path, run_dir: Pat
         )
     if not image_path or not image_path.exists():
         raise RuntimeError(f"Scene image missing for {scene.label}")
-    layers = _scene_layers(image_path, output_path, run_dir, channel, content_type)
+    layers = _scene_layers(image_path, output_path, run_dir, channel, content_type, force=fun)
     if layers:
         try:
             return _encode_scene(
@@ -562,11 +577,12 @@ def _render_scene(scene: Scene, duration: float, output_path: Path, run_dir: Pat
     )
 
 
-def _scene_layers(image_path: Path, output_path: Path, run_dir: Path, channel, content_type: str) -> tuple[Path, Path] | None:
-    """Character and background layers for an animated scene, or None."""
+def _scene_layers(image_path: Path, output_path: Path, run_dir: Path, channel, content_type: str, force: bool = False) -> tuple[Path, Path] | None:
+    """Character and background layers for an animated scene, or None.
+    `force`: a drawn (fun) scene on a footage channel is animated too."""
     from .animate import animation_enabled, prepare_layers
 
-    if not (settings.enable_motion and animation_enabled(channel)):
+    if not (settings.enable_motion and (force or animation_enabled(channel))):
         return None
     try:
         return prepare_layers(image_path, run_dir, output_path.stem, *_dimensions(content_type))
@@ -946,7 +962,7 @@ def _render_and_join(lesson: Lesson, audio_path: Path, output_path: Path, run_di
 
     if stock_video_enabled(channel) and reuse_from is None:
         # One AI call names what each scene's footage must show (stock_video.py).
-        plan_clip_shots(list(lesson.scenes), run_dir)
+        plan_clip_shots(list(lesson.scenes), run_dir, channel)
 
     # Per-scene on-screen time, decided up front so the crossfade maths below
     # can line every clip up with its own narration.

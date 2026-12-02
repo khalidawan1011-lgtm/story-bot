@@ -72,7 +72,19 @@ def _scene_key(scene: Scene) -> str:
     return " ".join(str(scene.line or scene.label or "").split())[:160]
 
 
-def plan_clip_shots(scenes: list[Scene], run_dir: Path) -> None:
+FUN_FILE = "fun_scenes.json"
+
+
+def is_fun_scene(scene: Scene, run_dir: Path) -> bool:
+    """A line no camera can film (a joke, a talking animal), drawn in the
+    channel's fun_style instead of shown with footage."""
+    try:
+        return _scene_key(scene) in set(json.loads((run_dir / FUN_FILE).read_text(encoding="utf-8")))
+    except Exception:
+        return False
+
+
+def plan_clip_shots(scenes: list[Scene], run_dir: Path, channel=None) -> None:
     """Ask the script model for stock-footage searches for every scene, once."""
     path = run_dir / SHOTS_FILE
     if path.exists() or not scenes:
@@ -80,6 +92,14 @@ def plan_clip_shots(scenes: list[Scene], run_dir: Path) -> None:
     from .genre_topics import _script_json
 
     numbered = "\n".join(f"{i}. {_scene_key(scene)}" for i, scene in enumerate(scenes, start=1))
+    fun = bool(str(getattr(channel, "fun_style", "") or "").strip())
+    fun_rule = (
+        "Also mark a line \"fun\": true ONLY when no real camera could film it: a joke, an imagined "
+        "or impossible moment (an animal talking, thinking in words, wearing clothes, doing human "
+        "jobs), 'imagine if...'. Real animal behaviour is never fun: it gets footage. At most a "
+        "third of the lines are fun. A fun line still gets its shots. "
+        'Each scene then looks like {"n": 1, "fun": false, "shots": [...]}\n\n'
+    ) if fun else ""
     prompt = (
         "You pick stock video footage (Pexels) for a narrated video. For EACH numbered line, give 3 "
         "search phrases of 2-3 words naming concrete things a camera can film today that show what "
@@ -91,7 +111,7 @@ def plan_clip_shots(scenes: list[Scene], run_dir: Path) -> None:
         "question marks, icons, emoji, animations or text. For each phrase also "
         "give 'must': the one main noun, singular, that the clip's title has to contain.\n"
         'Return JSON only: {"scenes": [{"n": 1, "shots": [{"q": "cargo ship sea", "must": "ship"}]}]}\n\n'
-        f"Lines:\n{numbered}"
+        f"{fun_rule}Lines:\n{numbered}"
     )
     try:
         raw = _script_json(prompt)
@@ -99,11 +119,14 @@ def plan_clip_shots(scenes: list[Scene], run_dir: Path) -> None:
         print(f"[clips] search planning skipped: {exc}")
         return
     plan: dict[str, list[dict]] = {}
+    drawn: list[str] = []
     for row in raw.get("scenes") or []:
         try:
             scene = scenes[int(row.get("n")) - 1]
         except (TypeError, ValueError, IndexError):
             continue
+        if fun and row.get("fun") is True:
+            drawn.append(_scene_key(scene))
         shots = [
             {"q": str(shot.get("q") or "").strip().lower(), "must": str(shot.get("must") or "").strip().lower()}
             for shot in row.get("shots") or [] if isinstance(shot, dict)
@@ -112,6 +135,12 @@ def plan_clip_shots(scenes: list[Scene], run_dir: Path) -> None:
         if shots:
             plan[_scene_key(scene)] = shots[:3]
     run_dir.mkdir(parents=True, exist_ok=True)
+    if fun:
+        # Never more than a third drawn: it stays a real-footage channel.
+        drawn = drawn[:max(1, len(scenes) // 3)]
+        (run_dir / FUN_FILE).write_text(json.dumps(drawn, ensure_ascii=False, indent=2), encoding="utf-8")
+        if drawn:
+            print(f"[clips] {len(drawn)} of {len(scenes)} scene(s) drawn in the fun style")
     path.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
 
 

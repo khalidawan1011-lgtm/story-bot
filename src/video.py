@@ -46,7 +46,9 @@ def validate_rendered_video(video_path: Path, content_type: str = "short") -> No
         capture_output=True,
         text=True,
     )
-    streams = {line.strip() for line in result.stdout.splitlines() if line.strip()}
+    # ffprobe may add an empty field ("video,") for a stream with side data
+    # (Remotion's map videos), so only the first field counts.
+    streams = {line.split(",")[0].strip() for line in result.stdout.splitlines() if line.strip()}
     if "video" not in streams:
         raise RuntimeError(f"Rendered video has no video stream: {video_path}")
     if "audio" not in streams:

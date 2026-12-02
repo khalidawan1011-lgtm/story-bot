@@ -158,6 +158,10 @@ def _topic_thumbnail(lesson, channel, run_dir: Path, fallback: Path | None,
     thumbnail is made) for other channels or when anything fails.
     """
     style = str(getattr(channel, "thumbnail_style", "") or "")
+    if style == "map":
+        from .map_thumbnail import for_lesson
+
+        return for_lesson(lesson, run_dir, content_type, channel)
     if style not in ("space", "earth", "money", "ocean"):
         return None
     try:
@@ -359,49 +363,59 @@ def run_pipeline(
             article = source_url(channel, lesson.topic_key)
             write_subject(run_dir, unquote(article.rsplit("/", 1)[-1]).replace("_", " ") if article else "")
 
-    scene_audio_paths = []
-    scene_marks: list = []
-    for index, scene in enumerate(lesson.scenes, start=1):
-        out = run_dir / f"voice_scene_{index:02}.mp3"
-        completed_clip = run_dir / f"scene_{index:02}.mp4"
-        if out.exists() and completed_clip.exists() and completed_clip.stat().st_size > 100_000:
-            path, marks = out, None
-        elif settings.enable_karaoke_captions:
-            path, marks = generate_voice_with_marks(scene.speech or scene.line, out, voice=voice, **prosody)
-            if scene.speech and scene.speech != scene.line:
-                # The voice read Urdu script; the caption shows Roman Urdu.
-                marks = display_marks(marks, scene.line)
-        else:
-            path, marks = generate_voice(scene.speech or scene.line, out, voice=voice, **prosody), None
-        scene_audio_paths.append(path)
-        scene_marks.append(marks)
-    full_voice = run_dir / "voice.mp3"
-    audio_path = full_voice if full_voice.exists() and full_voice.stat().st_size > 10_000 else generate_voice(lesson.spoken_narration, full_voice, voice=voice, **prosody)
-    video_path = render_video(
-        lesson, audio_path, run_dir / "video.mp4", run_dir,
-        scene_audio_paths=scene_audio_paths, channel=channel,
-        scene_marks=scene_marks, content_type=content_type,
-    )
-    from .presenter import add_presenter, presenter_enabled
+    from .map_video import build_for_pipeline, is_map_channel
 
-    if presenter_enabled(channel):
-        try:
-            video_path = add_presenter(video_path, run_dir, channel, content_type)
-        except Exception as exc:
-            print(f"[presenter] left out of this video: {exc}")
-    if content_type == "long":
-        from .end_screen import add_end_screen
+    map_channel = is_map_channel(channel)
+    if map_channel:
+        # The map channel (map_video.py): its own script, map animation, voice
+        # and music; everything after this (thumbnail, SEO, QA, upload) is shared.
+        if content_type != "short":
+            raise RuntimeError("the map channel makes Shorts only")
+        lesson, video_path, audio_path, scene_audio_paths = build_for_pipeline(lesson, channel, run_dir)
+    else:
+        scene_audio_paths = []
+        scene_marks: list = []
+        for index, scene in enumerate(lesson.scenes, start=1):
+            out = run_dir / f"voice_scene_{index:02}.mp3"
+            completed_clip = run_dir / f"scene_{index:02}.mp4"
+            if out.exists() and completed_clip.exists() and completed_clip.stat().st_size > 100_000:
+                path, marks = out, None
+            elif settings.enable_karaoke_captions:
+                path, marks = generate_voice_with_marks(scene.speech or scene.line, out, voice=voice, **prosody)
+                if scene.speech and scene.speech != scene.line:
+                    # The voice read Urdu script; the caption shows Roman Urdu.
+                    marks = display_marks(marks, scene.line)
+            else:
+                path, marks = generate_voice(scene.speech or scene.line, out, voice=voice, **prosody), None
+            scene_audio_paths.append(path)
+            scene_marks.append(marks)
+        full_voice = run_dir / "voice.mp3"
+        audio_path = full_voice if full_voice.exists() and full_voice.stat().st_size > 10_000 else generate_voice(lesson.spoken_narration, full_voice, voice=voice, **prosody)
+        video_path = render_video(
+            lesson, audio_path, run_dir / "video.mp4", run_dir,
+            scene_audio_paths=scene_audio_paths, channel=channel,
+            scene_marks=scene_marks, content_type=content_type,
+        )
+        from .presenter import add_presenter, presenter_enabled
 
-        # Before the music, so the music plays under the outro too.
-        video_path = add_end_screen(video_path, run_dir, channel)
-    # Hits, whooshes and an ambient bed from the real scene times
-    # (sound_design.py); the music goes on top and ducks under the voice.
-    from .sound_design import add_sound_design
+        if presenter_enabled(channel):
+            try:
+                video_path = add_presenter(video_path, run_dir, channel, content_type)
+            except Exception as exc:
+                print(f"[presenter] left out of this video: {exc}")
+        if content_type == "long":
+            from .end_screen import add_end_screen
 
-    video_path = add_sound_design(video_path, run_dir, channel)
-    video_path = add_background_music(
-        video_path, run_dir, seed_text=lesson.topic_key, channel=channel, lesson=lesson,
-    )
+            # Before the music, so the music plays under the outro too.
+            video_path = add_end_screen(video_path, run_dir, channel)
+        # Hits, whooshes and an ambient bed from the real scene times
+        # (sound_design.py); the music goes on top and ducks under the voice.
+        from .sound_design import add_sound_design
+
+        video_path = add_sound_design(video_path, run_dir, channel)
+        video_path = add_background_music(
+            video_path, run_dir, seed_text=lesson.topic_key, channel=channel, lesson=lesson,
+        )
     validate_rendered_video(video_path, content_type=content_type)
     quality_report = inspect_video(video_path, content_type)
     subtitle_path = generate_subtitles(audio_path, run_dir / "subtitles.srt", lesson.narration)
@@ -472,7 +486,7 @@ def run_pipeline(
     # Re-edit instead of giving up: when only the footage failed, those scenes
     # are made again with their own picture and the video is checked again
     # (at most video_qa.REEDIT_LIMIT times). Voice and the other scenes are kept.
-    if qa.verdict == "blocked":
+    if qa.verdict == "blocked" and not map_channel:
         from .video_qa import REEDIT_LIMIT, reedit_plan
 
         scenes = reedit_plan(qa)

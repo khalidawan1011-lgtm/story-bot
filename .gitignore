@@ -94,3 +94,5 @@ data/connected_bots.json
 remotion/node_modules/
 remotion/out/
 data/telegram_offset.json
+# Other channels' videos kept only as local style references (map channel)
+data/map_reference/*.mp4

@@ -454,10 +454,10 @@ def _queue_view(ch) -> dict:
             "from_github": bool(db)}
 
 
-_SEO_KIND = {"seo": ("✏️", "Title/tags/description badle"), "thumbnail": ("🖼", "Naya thumbnail lagaya"),
-             "cleanup": ("🧹", "Description se filler hataya"), "topic": ("💡", "Naya topic diya"),
-             "audit": ("📋", "Channel audit"), "measure": ("📈", "Nateeja naapa"),
-             "thumb_fix": ("🛠", "Galat thumbnail theek kiya"), "thumb_check": ("🔍", "Thumbnails check kiye")}
+_SEO_KIND = {"seo": ("✏️", "Changed title/tags/description"), "thumbnail": ("🖼", "Set a new thumbnail"),
+             "cleanup": ("🧹", "Removed filler from description"), "topic": ("💡", "Added a new topic"),
+             "audit": ("📋", "Channel audit"), "measure": ("📈", "Measured the result"),
+             "thumb_fix": ("🛠", "Fixed a wrong thumbnail"), "thumb_check": ("🔍", "Checked thumbnails")}
 
 
 def _seo_activity(ch) -> dict:
@@ -466,7 +466,7 @@ def _seo_activity(ch) -> dict:
     import sqlite3 as _sq
 
     db = _github_state_db() or settings.db_path
-    out = {"days": [], "results": [], "source": "GitHub" if db != settings.db_path else "is PC",
+    out = {"days": [], "results": [], "source": "GitHub" if db != settings.db_path else "this PC",
            "fetched": datetime.fromtimestamp(Path(db).stat().st_mtime).strftime("%d %b %H:%M") if Path(db).exists() else ""}
     try:
         conn = _sq.connect(db)
@@ -517,7 +517,7 @@ def queue_add():
                               ratio=float(request.form.get("ratio") or 0))
         flash(msg, "ok")
     except Exception as exc:
-        flash(f"Line mein nahi daal saka: {exc}", "error")
+        flash(f"Could not add to the line: {exc}", "error")
     return redirect(url_for("home", channel=ch.id, _anchor=anchor))
 
 
@@ -529,7 +529,7 @@ def queue_remove():
     try:
         flash(topic_queue.remove(request.form.get("id", "")), "ok")
     except Exception as exc:
-        flash(f"Nahi hataya ja saka: {exc}", "error")
+        flash(f"Could not remove: {exc}", "error")
     return redirect(url_for("home", channel=ch.id, _anchor="rivals"))
 
 
@@ -541,7 +541,7 @@ def queue_up():
     try:
         flash(topic_queue.move_up(request.form.get("id", "")), "ok")
     except Exception as exc:
-        flash(f"Nahi hila saka: {exc}", "error")
+        flash(f"Could not move: {exc}", "error")
     return redirect(url_for("home", channel=ch.id, _anchor="rivals"))
 
 
@@ -711,16 +711,16 @@ def _video_rows(ch, videos: list) -> list:
     for r in rows:
         c = r["change"]
         if c and c.get("result"):
-            r["state"], r["state_label"] = c["result"], {"better": "⬆ SEO ke baad behtar", "worse": "⬇ SEO ke baad kam",
-                                                         "same": "≈ SEO ke baad waisa hi"}.get(c["result"], c["result"])
+            r["state"], r["state_label"] = c["result"], {"better": "⬆ Better after SEO", "worse": "⬇ Worse after SEO",
+                                                         "same": "≈ Same after SEO"}.get(c["result"], c["result"])
         elif c:
-            r["state"], r["state_label"] = "measuring", f"⏳ SEO badla {c['applied_at'][:10]}, 7 din mein nateeja"
+            r["state"], r["state_label"] = "measuring", f"⏳ SEO changed {c['applied_at'][:10]}, result in 7 days"
         elif r["privacy"] != "public" or r["age"] < 3:
-            r["state"], r["state_label"] = "new", "🆕 Nayi, abhi intezar"
+            r["state"], r["state_label"] = "new", "🆕 New, waiting"
         elif r["pace"] <= usual:
-            r["state"], r["state_label"] = "weak", "🔻 Aam se kam chal rahi"
+            r["state"], r["state_label"] = "weak", "🔻 Below usual"
         else:
-            r["state"], r["state_label"] = "good", "✅ Theek chal rahi"
+            r["state"], r["state_label"] = "good", "✅ Doing fine"
     return rows
 
 
@@ -1857,10 +1857,10 @@ def social_settings_route():
         except Exception:
             pass  # a real Page token, or a bad one: the checks below say which
     if platform == "facebook" and not (saved.get("page_id") and saved.get("page_access_token")):
-        flash(f"Saved for {ch.name}. Abhi Page ID aur Page Access Token dono chahiye, ya neeche 'Fast way' mein user token paste karein.", "error")
+        flash(f"Saved for {ch.name}. You still need both a Page ID and a Page Access Token, or paste a user token in 'Fast way' below.", "error")
         return redirect(url_for("home", channel=ch.id))
     if platform == "tiktok" and saved.get("mode") != "zernio" and not saved.get("access_token"):
-        flash(f"Saved for {ch.name}. Ab 'Login with TikTok' dabayein.", "ok")
+        flash(f"Saved for {ch.name}. Now click 'Login with TikTok'.", "ok")
         return redirect(url_for("home", channel=ch.id))
     try:
         if platform == "facebook":
@@ -1875,14 +1875,14 @@ def social_settings_route():
             from src.page_posts import welcome_after_connect
 
             welcome = welcome_after_connect(ch.id)
-        flash(f"✅ {label} connected: {name} ({ch.name}).{welcome} Ab Overview mein Send to GitHub dabayein.", "ok")
+        flash(f"✅ {label} connected: {name} ({ch.name}).{welcome} Now click Send to GitHub in Overview.", "ok")
     except Exception as exc:
         social_accounts.mark_verified(ch.id, platform, "")
         hint = ""
         if platform == "facebook" and ("does not exist" in str(exc) or "(#100)" in str(exc) or ": 100:" in str(exc)):
-            hint = (" | Yeh Page ID ghalat lagti hai: page ke link wala 615... number profile ID hota hai, Page ID nahi."
-                    " Neeche 'Fast way' mein Graph API Explorer ka user token paste karein; bot sahi Page ID aur token khud dhoond lega.")
-        flash(f"Saved, lekin {label} abhi connect NAHI hua: {str(exc)[:260]}{hint}", "error")
+            hint = (" | This Page ID looks wrong: the 615... number in the page link is a profile ID, not a Page ID."
+                    " Paste a Graph API Explorer user token in 'Fast way' below; the bot will find the right Page ID and token itself.")
+        flash(f"Saved, but {label} is NOT connected yet: {str(exc)[:260]}{hint}", "error")
     return redirect(url_for("home", channel=ch.id))
 
 
@@ -1975,11 +1975,11 @@ def facebook_user_token_route():
     try:
         if request.form.get("all_channels"):
             lines = social_publish.facebook_connect_all(request.form.get("user_token", ""))
-            flash("Facebook: " + " | ".join(lines) + " — ab Send to GitHub dabayein.", "ok")
+            flash("Facebook: " + " | ".join(lines) + " — now click Send to GitHub.", "ok")
         else:
             flash(social_publish.facebook_from_user_token(
                 ch.id, request.form.get("user_token", ""), request.form.get("page_id", ""),
-            ) + " — ab Send to GitHub dabayein.", "ok")
+            ) + " — now click Send to GitHub.", "ok")
     except Exception as exc:
         flash(f"Facebook: {exc}", "error")
     return redirect(url_for("home", channel=ch.id))
@@ -2426,12 +2426,12 @@ def site_file_upload():
     uploaded = request.files.get("site_file")
     name = Path(getattr(uploaded, "filename", "") or "").name
     if not uploaded or not _SITE_FILE_NAME.match(name) or name.lower() in _SITE_OWN_FILES:
-        flash("Sirf verification file chalegi: .txt ya .html, naam mein sirf angrezi harf/number "
-              "(jaise tiktokAbC123.txt).", "error")
+        flash("Only a verification file works: .txt or .html, with only English letters/numbers in the name "
+              "(like tiktokAbC123.txt).", "error")
         return redirect(url_for("home", channel=ch.id))
     data = uploaded.read(65_537)
     if not data or len(data) > 65_536:
-        flash("File khaali hai ya bahut bari (64 KB se zyada). Verification file chhoti hoti hai.", "error")
+        flash("The file is empty or too big (over 64 KB). A verification file is small.", "error")
         return redirect(url_for("home", channel=ch.id))
     folder = settings.root / "site_extra"
     folder.mkdir(exist_ok=True)
@@ -2446,8 +2446,8 @@ def site_file_upload():
             return done.stdout
 
         if not (settings.root / ".git").exists():
-            raise RuntimeError("Is PC par bot ka git repo nahi; file site_extra mein save ho gayi, "
-                               "lekin website par bhejne ke liye yeh kaam us PC se karein jahan repo hai.")
+            raise RuntimeError("This PC has no git repo for the bot; the file was saved in site_extra, "
+                               "but to send it to the website, do this from the PC that has the repo.")
         run("git", "add", "--", f"site_extra/{name}")
         staged = subprocess.run(["git", "diff", "--cached", "--quiet", "--", f"site_extra/{name}"],
                                 cwd=settings.root).returncode
@@ -2465,13 +2465,13 @@ def site_file_upload():
             try:
                 with urllib.request.urlopen(url + f"?check={int(time.time())}", timeout=20) as response:
                     if response.status == 200 and response.read().strip() == data.strip():
-                        return f"Live: {url} : ab TikTok/Google mein Verify dabayein."
+                        return f"Live: {url} : now click Verify in TikTok/Google."
             except Exception:
                 continue
-        return f"Bhej diya, lekin abhi tak live nahi dikhi: {url} . 2-3 minute baad link khol kar dekhein, phir Verify."
+        return f"Sent, but not live yet: {url} . Open the link in 2-3 minutes to check, then Verify."
 
-    start_job(f"Website par verification file: {name}", job)
-    flash(f"{name} website par bheji ja rahi hai (2-4 minute). Neeche Jobs mein 'Live' aaye to Verify dabayein.", "ok")
+    start_job(f"Verification file to website: {name}", job)
+    flash(f"Sending {name} to the website (2-4 minutes). When 'Live' shows in Jobs below, click Verify.", "ok")
     return redirect(url_for("home", channel=ch.id))
 
 
@@ -2692,12 +2692,10 @@ GUIDE_PAGE = r"""
 <style>
   .gd{max-width:900px}
   .gd h3{margin:26px 0 4px;font-size:18px}
-  .gd .part-ur{color:var(--muted);margin:0 0 12px;font-size:13px}
   .step{display:grid;grid-template-columns:42px 1fr;gap:12px;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--panel);margin-bottom:12px}
   .num{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-weight:700;background:linear-gradient(135deg,var(--accent),var(--accent2))}
   .step h4{margin:4px 0 6px;font-size:16px}
   .step p{margin:4px 0;line-height:1.55}
-  .step .ur{color:var(--muted);font-size:14px}
   .step .tip{color:var(--muted);font-size:13px}
   .step .go{display:inline-block;margin:8px 0 2px;padding:8px 12px;border-radius:10px;background:rgba(108,140,255,.15);border:1px solid rgba(108,140,255,.4);font-weight:600;font-size:14px}
   .shot{margin-top:10px;border:2px dashed var(--line);border-radius:12px;padding:14px;text-align:center;color:var(--muted);font-size:13px;cursor:pointer;outline:none}
@@ -2737,15 +2735,14 @@ GUIDE_PAGE = r"""
   {% set ns = namespace(part='', n=0) %}
   {% for step in steps %}
     {% if step.who != ns.part %}{% set ns.part = step.who %}
-      <h3>{{ who[step.who][0] }}</h3><div class="part-ur">{{ who[step.who][1] }}</div>
+      <h3>{{ who[step.who] }}</h3>
     {% endif %}
     {% set ns.n = ns.n + 1 %}
     <div class="step">
       <div class="num">{{ns.n}}</div>
       <div>
-        <h4>{{step.title}} <span class="hint">· {{step.urdu}}</span></h4>
+        <h4>{{step.title}}</h4>
         <p>{{step.do|safe}}</p>
-        <p class="ur">{{step.do_urdu|safe}}</p>
         {% if step.link %}<a class="go" href="{{step.link}}" target="_blank" rel="noopener">{{step.link_label}} ↗</a>{% endif %}
         {% if step.tip %}<p class="tip">💡 {{step.tip|safe}}</p>{% endif %}
         <div class="shot {{'has' if step.has_shot else ''}}" tabindex="0" data-step="{{step.id}}">
@@ -2767,14 +2764,14 @@ GUIDE_PAGE = r"""
   function render() {
     var who = email.value.trim() || '[my Gmail]';
     dl.href = '/guide/client?email=' + encodeURIComponent(email.value.trim());
-    box.value = "Assalam o Alaikum! Aap ka YouTube channel bot se jorne ke liye computer par 2 minute ka kaam hai. " +
-      "Saath wali file (connect-your-youtube-channel.html) kholen, us mein screenshots ke saath 4 qadam hain.\n\n" +
+    box.value = "Hello! Connecting your YouTube channel to the bot takes 2 minutes on a computer. " +
+      "Open the attached file (connect-your-youtube-channel.html). It has 4 steps with screenshots.\n\n" +
       "Short version:\n" +
-      "1. https://console.cloud.google.com/projectcreate kholen, naam \"My YouTube Bot\" likhen, Create dabayen.\n" +
-      "2. https://console.cloud.google.com/iam-admin/iam kholen, \"Grant access\" dabayen.\n" +
-      "3. " + who + " likhen, role \"Basic > Editor\", Save.\n" +
-      "4. \"Project ID\" copy karke mujhe bhej dein.\n\n" +
-      "Is se aap ka password ya Gmail mere paas nahi aata. Shukriya!";
+      "1. Open https://console.cloud.google.com/projectcreate, name it \"My YouTube Bot\", click Create.\n" +
+      "2. Open https://console.cloud.google.com/iam-admin/iam, click \"Grant access\".\n" +
+      "3. Enter " + who + ", role \"Basic > Editor\", Save.\n" +
+      "4. Copy the \"Project ID\" and send it to me.\n\n" +
+      "This does not give me your password or Gmail. Thank you!";
   }
   email.addEventListener('input', function () { try { localStorage.setItem('guide-email', email.value.trim()); } catch (e) {} render(); });
   copy.addEventListener('click', function () {
@@ -3086,7 +3083,7 @@ PAGE = r"""
             <span title="Uploads today / daily limit">⬆️ {{a.used_today}} / {{a.limit}} today</span>
             <span>{{ 'Connected' if a.connected else 'Not connected' }}</span>
           </div>
-          {% else %}<div class="ch-acc"><span class="ch-dot off"></span> Koi YouTube account connect nahi</div>{% endfor %}
+          {% else %}<div class="ch-acc"><span class="ch-dot off"></span> No YouTube account connected</div>{% endfor %}
           <div class="ch-acc">
             <span title="Facebook Page">📘 {{ social.facebook.verified_name if social.facebook.configured and social.facebook.verified_name else 'Facebook: not connected' }}{% if social.facebook.configured and social.facebook.auto_upload %} · auto{% endif %}</span>
             <span title="TikTok">🎵 {{ ('TikTok: ' ~ (social.tiktok.verified_name or social.tiktok.zernio_username or social.tiktok.mode)) if social.tiktok.configured else 'TikTok: not connected' }}</span>
@@ -3107,35 +3104,35 @@ PAGE = r"""
     {# YouTube #}
     <div class="conn-card {{ 'ok' if setup.youtube else 'bad' }}">
       <div class="conn-top"><span class="conn-name">YouTube</span><span class="conn-pill">{{ '✅ Connected' if setup.youtube else '❌ Setup required' }}</span></div>
-      <div class="conn-who">{% if setup.youtube %}{% set live = accounts|selectattr('connected')|list %}{{ live|length }} channel{{ '' if live|length == 1 else 's' }}: {{ live|map(attribute='name')|join(', ') }}{% else %}Koi YouTube channel connect nahi{% endif %}</div>
-      <div class="conn-auto">Google OAuth: {{ '✅ apna project' if setup.project else '⚠️ project shared/missing' }} &middot; {% if setup.youtube %}har nayi video khud upload{% else %}upload band{% endif %}</div>
+      <div class="conn-who">{% if setup.youtube %}{% set live = accounts|selectattr('connected')|list %}{{ live|length }} channel{{ '' if live|length == 1 else 's' }}: {{ live|map(attribute='name')|join(', ') }}{% else %}No YouTube channel connected{% endif %}</div>
+      <div class="conn-auto">Google OAuth: {{ '✅ own project' if setup.project else '⚠️ project shared/missing' }} &middot; {% if setup.youtube %}every new video uploads automatically{% else %}uploads off{% endif %}</div>
       {% if setup.youtube and setup.project %}<button type="button" class="ghost sm" onclick="openPlatform('youtube')">Details</button>{% else %}<button type="button" class="green sm" onclick="openSetup()">Setup required →</button>{% endif %}
     </div>
     {# Facebook #}
     {% set fb_ok = social.facebook.configured and social.facebook.verified_name %}
     <div class="conn-card {{ 'ok' if fb_ok else ('warn' if social.facebook.configured else 'off') }}">
-      <div class="conn-top"><span class="conn-name">Facebook Page</span><span class="conn-pill">{{ '✅ Connected' if fb_ok else ('⚠️ Verify karein' if social.facebook.configured else '❌ Not connected') }}</span></div>
-      <div class="conn-who">{{ social.facebook.verified_name if fb_ok else ('Page ID saved, abhi verify nahi hua' if social.facebook.configured else 'Optional') }}</div>
+      <div class="conn-top"><span class="conn-name">Facebook Page</span><span class="conn-pill">{{ '✅ Connected' if fb_ok else ('⚠️ Needs verify' if social.facebook.configured else '❌ Not connected') }}</span></div>
+      <div class="conn-who">{{ social.facebook.verified_name if fb_ok else ('Page ID saved, not verified yet' if social.facebook.configured else 'Optional') }}</div>
       {{ fb_owner_line() }}
-      <div class="conn-auto">{% if fb_ok and social.facebook.auto_upload %}Auto post ON &middot; chalta hai: {{ social.facebook_places.get(social.facebook_place, social.facebook_place) }}{% elif fb_ok %}Auto post OFF (sirf button se){% else %}Kuch post nahi hota{% endif %}</div>
+      <div class="conn-auto">{% if fb_ok and social.facebook.auto_upload %}Auto post ON &middot; posts to: {{ social.facebook_places.get(social.facebook_place, social.facebook_place) }}{% elif fb_ok %}Auto post OFF (button only){% else %}Nothing gets posted{% endif %}</div>
       <button type="button" class="{{ 'ghost' if fb_ok else 'green' }} sm" onclick="openPlatform('facebook')">{{ 'Settings' if fb_ok else 'Setup required →' }}</button>
     </div>
     {# TikTok #}
     {% set tt = social.tiktok %}
     {% set tt_ok = tt.configured and tt.verified_name %}
     <div class="conn-card {{ 'ok' if tt_ok else ('warn' if tt.configured else 'off') }}">
-      <div class="conn-top"><span class="conn-name">TikTok</span><span class="conn-pill">{{ '✅ Connected' if tt_ok else ('⚠️ Verify karein' if tt.configured else '❌ Not connected') }}</span></div>
-      <div class="conn-who">{{ tt.verified_name if tt_ok else ('Saved, abhi verify nahi hua' if tt.configured else 'Optional') }}</div>
-      <div class="conn-auto">{% if not tt_ok %}Kuch post nahi hota{% elif not tt.auto_upload %}Auto post OFF (sirf button se){% elif tt.mode == 'zernio' %}Auto PUBLIC post ON (Zernio){% elif tt.mode == 'private' %}Auto: private post (aap public karein){% else %}Auto: TikTok drafts mein{% endif %}</div>
+      <div class="conn-top"><span class="conn-name">TikTok</span><span class="conn-pill">{{ '✅ Connected' if tt_ok else ('⚠️ Needs verify' if tt.configured else '❌ Not connected') }}</span></div>
+      <div class="conn-who">{{ tt.verified_name if tt_ok else ('Saved, not verified yet' if tt.configured else 'Optional') }}</div>
+      <div class="conn-auto">{% if not tt_ok %}Nothing gets posted{% elif not tt.auto_upload %}Auto post OFF (button only){% elif tt.mode == 'zernio' %}Auto PUBLIC post ON (Zernio){% elif tt.mode == 'private' %}Auto: private post (you make it public){% else %}Auto: to TikTok drafts{% endif %}</div>
       <button type="button" class="{{ 'ghost' if tt_ok else 'green' }} sm" onclick="openPlatform('tiktok')">{{ 'Settings' if tt_ok else 'Setup required →' }}</button>
     </div>
     {# GitHub #}
     {% set gh_ok = github.login and not github.warning %}
     <div class="conn-card {{ 'ok' if gh_ok else ('warn' if github.login else 'bad') }}">
-      <div class="conn-top"><span class="conn-name">GitHub</span><span class="conn-pill">{{ '✅ Connected' if gh_ok else ('⚠️ Check karein' if github.login else '❌ Not signed in') }}</span></div>
+      <div class="conn-top"><span class="conn-name">GitHub</span><span class="conn-pill">{{ '✅ Connected' if gh_ok else ('⚠️ Check it' if github.login else '❌ Not signed in') }}</span></div>
       {% if github.login %}
-      <div class="conn-who" style="display:flex;gap:8px;align-items:center">{% if github.avatar %}<img src="{{github.avatar}}" alt="" width="28" height="28" style="border-radius:50%">{% endif %}<span><a href="{{github.url}}" target="_blank"><b>{{github.login}}</b></a>{% if github.name %} &middot; {{github.name}}{% endif %}<br><span class="email">{{ github.email or 'email public nahi (GitHub → Settings → Public email)' }}</span></span></div>
-      {% else %}<div class="conn-who">{{ github.error or 'GitHub CLI signed in nahi' }}</div>{% endif %}
+      <div class="conn-who" style="display:flex;gap:8px;align-items:center">{% if github.avatar %}<img src="{{github.avatar}}" alt="" width="28" height="28" style="border-radius:50%">{% endif %}<span><a href="{{github.url}}" target="_blank"><b>{{github.login}}</b></a>{% if github.name %} &middot; {{github.name}}{% endif %}<br><span class="email">{{ github.email or 'email not public (GitHub → Settings → Public email)' }}</span></span></div>
+      {% else %}<div class="conn-who">{{ github.error or 'GitHub CLI not signed in' }}</div>{% endif %}
       <div class="conn-auto">{% if github.repo %}Repo: <a href="{{github.repo_url}}" target="_blank">{{github.repo}}</a>{% endif %}{% if github.warning %}<br><span style="color:var(--warn)">{{github.warning}}</span>{% endif %}</div>
       <form method="post" action="/github-identity/refresh"><input type="hidden" name="channel" value="{{ch.id}}"><button class="ghost sm" type="submit">↻ Refresh</button></form>
     </div>
@@ -3146,7 +3143,7 @@ PAGE = r"""
     {% set fb = social.facebook %}
     {% if fb.owner_id or fb.app_name %}
     <div class="conn-auto" style="flex:0">
-      {% if fb.owner_id %}👤 Facebook account: <b>{{ fb.owner_name if fb.owner_name and fb.owner_name != '-' else 'naam pata nahi' }}</b> &middot; ID <code>{{fb.owner_id}}</code>{% endif %}
+      {% if fb.owner_id %}👤 Facebook account: <b>{{ fb.owner_name if fb.owner_name and fb.owner_name != '-' else 'name unknown' }}</b> &middot; ID <code>{{fb.owner_id}}</code>{% endif %}
       {% if fb.app_name %}<br>🧩 Meta app: <b>{{fb.app_name}}</b>{% if fb.app_id %} &middot; ID <code>{{fb.app_id}}</code>{% endif %}{% endif %}
     </div>
     {% endif %}
@@ -3155,11 +3152,11 @@ PAGE = r"""
   {% macro post_targets() %}
   {% set fb_on = social.facebook.configured and social.facebook.verified_name and social.facebook.auto_upload %}
   {% set tt_on = social.tiktok.configured and social.tiktok.verified_name and social.tiktok.auto_upload %}
-  <div class="targets"><b>"Upload &amp; post" tick ho to nayi video yahan jayegi:</b>
+  <div class="targets"><b>When "Upload &amp; post" is ticked, a new video goes here:</b>
     <span class="tgt {{ 'on' if setup.youtube else 'off' }}">{{ '✅' if setup.youtube else '❌' }} YouTube{% if setup.youtube %} ({{ (accounts|selectattr('connected')|first).name if accounts|selectattr('connected')|list else '' }}){% endif %}</span>
     <span class="tgt {{ 'on' if fb_on else 'off' }}">{{ '✅' if fb_on else '❌' }} Facebook{% if fb_on %} ({{ social.facebook.verified_name }}){% endif %}</span>
     <span class="tgt {{ 'on' if tt_on else 'off' }}">{{ '✅' if tt_on else '❌' }} TikTok{% if tt_on %} ({{ 'public' if social.tiktok.mode == 'zernio' else ('private' if social.tiktok.mode == 'private' else 'drafts') }}){% endif %}</span>
-    <a href="#" onclick="showSection('connections');return false" class="hint">badlein</a>
+    <a href="#" onclick="showSection('connections');return false" class="hint">change</a>
   </div>
   {% endmacro %}
   <nav class="section-nav" aria-label="Dashboard sections">
@@ -3249,7 +3246,7 @@ PAGE = r"""
     </details>
   </div>
 
-  <h3 style="margin:0 0 8px">Kahan kahan post hota hai</h3>
+  <h3 style="margin:0 0 8px">Where videos get posted</h3>
   {{ connection_cards() }}
 
   <div class="card" style="margin-bottom:18px">
@@ -3479,11 +3476,11 @@ PAGE = r"""
 
   </section>
   <section class="dash-section" id="section-connections">
-  <div class="section-head"><h2>Connections</h2><div class="muted">{{ch.name}}: kaun sa account juda hai aur kya khud post hota hai</div></div>
+  <div class="section-head"><h2>Connections</h2><div class="muted">{{ch.name}}: which accounts are linked and what posts automatically</div></div>
   {{ connection_cards() }}
-  <div class="hint" style="margin:-6px 0 14px">Koi setting ya login badla? Connections &rarr; YouTube mein <b>Send to GitHub</b> dabayein, warna roz ka GitHub run purani settings se chalega.</div>
+  <div class="hint" style="margin:-6px 0 14px">Changed a setting or login? Click <b>Send to GitHub</b> in Connections &rarr; YouTube, or the daily GitHub run will keep using the old settings.</div>
   <div class="card">
-    <div class="row" style="justify-content:space-between"><div><strong>Platform settings</strong><div class="hint">Upar platform chunein. Yeh settings sirf {{ch.name}} ki hain. Keys/tokens isi PC par rehte hain aur dobara nazar nahi aate.</div></div><span class="scope">{{ch.name}} only</span></div>
+    <div class="row" style="justify-content:space-between"><div><strong>Platform settings</strong><div class="hint">Pick a platform above. These settings are for {{ch.name}} only. Keys and tokens stay on this PC and are not shown again.</div></div><span class="scope">{{ch.name}} only</span></div>
     <div class="platform-tabs">
       <button type="button" data-platform="youtube" class="active">YouTube</button>
       <button type="button" data-platform="facebook">Facebook Page</button>
@@ -3494,18 +3491,18 @@ PAGE = r"""
       <div><strong>YouTube</strong> {% if setup.youtube %}<span class="chip" style="background:rgba(61,220,151,.18);color:var(--ok)">✅ Connected</span>{% else %}<span class="chip" style="color:#ff8a8a">❌ Setup required</span>{% endif %}</div>
       <div class="tt-group">
         <h4>Google OAuth (Cloud project)</h4>
-        {% if setup.project %}<div style="color:var(--ok)">✅ {{ch.name}} ka apna Google project hai: apna upload quota.</div>
-        {% elif api.youtube_project.shared_with %}<div style="color:var(--warn)">⚠️ Project in ke saath shared hai: {{ api.youtube_project.shared_with|join(', ') }}. Quota bhi shared.</div>
-        {% else %}<div style="color:#ff8a8a">❌ Google OAuth JSON abhi nahi lagi.</div>{% endif %}
+        {% if setup.project %}<div style="color:var(--ok)">✅ {{ch.name}} has its own Google project, so its own upload quota.</div>
+        {% elif api.youtube_project.shared_with %}<div style="color:var(--warn)">⚠️ Project is shared with: {{ api.youtube_project.shared_with|join(', ') }}. The quota is shared too.</div>
+        {% else %}<div style="color:#ff8a8a">❌ Google OAuth JSON not added yet.</div>{% endif %}
       </div>
       <div class="tt-group">
-        <h4>YouTube channels jin par video jati hai</h4>
+        <h4>YouTube channels that get the videos</h4>
         {% for a in accounts %}
         <div class="row" style="justify-content:space-between;padding:6px 0;border-top:1px solid var(--line)">
           <span>{{ '✅' if a.connected else '❌' }} <b>{{a.name}}</b> <span class="chip">{{a.id}}</span></span>
-          <span class="hint">{{ a.email or '' }} &middot; aaj {{a.used_today}} / {{a.limit}}</span>
+          <span class="hint">{{ a.email or '' }} &middot; today {{a.used_today}} / {{a.limit}}</span>
         </div>
-        {% else %}<div class="hint">Koi channel nahi.</div>{% endfor %}
+        {% else %}<div class="hint">No channels.</div>{% endfor %}
       </div>
       <div class="row" style="margin-top:12px">
         <a href="{{social.guides.youtube}}" target="_blank"><button class="ghost sm" type="button">YouTube API guide</button></a>
@@ -3528,7 +3525,7 @@ PAGE = r"""
       <select name="tz" onchange="this.form.submit()">
         {% for value, name in timezones.items() %}<option value="{{value}}" {{'selected' if value == timezone_now else ''}}>{{name}}</option>{% endfor %}
       </select>
-      <span class="hint">Sirf dikhane ke liye: saare waqt is zone mein nazar aate hain. Har channel ka waqt upar chunein.</span>
+      <span class="hint">Display only: all times are shown in this zone. Pick each channel's time above.</span>
     </form>
     <form method="post" action="/channel-language" class="row slot-row">
       <input type="hidden" name="channel" value="{{ch.id}}">
@@ -3634,7 +3631,7 @@ PAGE = r"""
     </div>
 
     <div class="platform-panel" id="platform-facebook">
-      <div class="row" style="justify-content:space-between"><div><strong>Facebook Page</strong> {% if social.facebook.configured and social.facebook.verified_name %}<span class="chip" style="background:rgba(61,220,151,.18);color:var(--ok);border-color:rgba(61,220,151,.5)">✅ Connected: {{social.facebook.verified_name}}</span>{% if social.facebook.auto_upload %} <span class="chip" style="color:var(--ok)">auto-publish ON</span>{% else %} <span class="chip">auto-publish off</span>{% endif %}{% elif social.facebook.configured %}<span class="chip" style="color:var(--warn)">⚠ Saved, abhi connect nahi: Save &amp; Connect dabayein</span>{% else %}<span class="chip">setup required</span>{% endif %}<div class="hint">Shorts publish as Page Reels; long videos publish as Page videos.</div>{{ fb_owner_line() }}</div><a href="{{social.guides.facebook_app}}" target="_blank"><button class="ghost sm" type="button">Create Meta App</button></a></div>
+      <div class="row" style="justify-content:space-between"><div><strong>Facebook Page</strong> {% if social.facebook.configured and social.facebook.verified_name %}<span class="chip" style="background:rgba(61,220,151,.18);color:var(--ok);border-color:rgba(61,220,151,.5)">✅ Connected: {{social.facebook.verified_name}}</span>{% if social.facebook.auto_upload %} <span class="chip" style="color:var(--ok)">auto-publish ON</span>{% else %} <span class="chip">auto-publish off</span>{% endif %}{% elif social.facebook.configured %}<span class="chip" style="color:var(--warn)">⚠ Saved, not connected yet: click Save &amp; Connect</span>{% else %}<span class="chip">setup required</span>{% endif %}<div class="hint">Shorts publish as Page Reels; long videos publish as Page videos.</div>{{ fb_owner_line() }}</div><a href="{{social.guides.facebook_app}}" target="_blank"><button class="ghost sm" type="button">Create Meta App</button></a></div>
       <form method="post" action="/social-settings" style="margin-top:14px">
         <input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="platform" value="facebook">
         <div class="platform-grid">
@@ -3646,13 +3643,13 @@ PAGE = r"""
       </form>
       <form method="post" action="/facebook-user-token" class="row" style="margin-top:12px;align-items:flex-end;gap:10px;padding:12px;border:1px dashed var(--line);border-radius:10px">
         <input type="hidden" name="channel" value="{{ch.id}}">
-        <label class="field" style="flex:1 1 320px">⚡ Facebook token paste karein (Graph API Explorer, step 5)
+        <label class="field" style="flex:1 1 320px">⚡ Paste a Facebook token (Graph API Explorer, step 5)
           <input type="password" name="user_token" autocomplete="new-password" placeholder="EAA… token"></label>
         <label class="field" style="flex:0 1 220px">Page ID (only if asked)
-          <input type="text" name="page_id" value="" placeholder="khaali chhor dein" inputmode="numeric"></label>
+          <input type="text" name="page_id" value="" placeholder="leave blank" inputmode="numeric"></label>
         <button class="green sm" type="submit">Connect this channel</button>
         <button class="ghost sm" type="submit" name="all_channels" value="1">Connect ALL channels</button>
-        <span class="hint" style="flex-basis:100%">Bot khud Page dhoondhta hai: channel ke naam wala Page (jaise "Legendra Scope"), us ki ID aur kabhi expire na hone wala Page token save karta hai aur verify karta hai. <b>Connect ALL channels</b>: ek hi token se har channel apne naam wale Page se jud jata hai.</span>
+        <span class="hint" style="flex-basis:100%">The bot finds the Page itself: the Page with the channel's name (like "Legendra Scope"). It saves its ID and a Page token that never expires, then verifies it. <b>Connect ALL channels</b>: one token links every channel to the Page with its name.</span>
       </form>
       <details class="guide-box" {{'open' if not social.facebook.verified_name else ''}}><summary>📘 Facebook setup guide with direct links (one time per Page, ~10 minutes)</summary>
         <div class="hint" style="margin:8px 0">Sign in to Facebook as an <b>admin of the Page</b>. Click a grey value to copy it. Meta renames menus now and then; pick the closest one.</div>
@@ -3682,33 +3679,33 @@ PAGE = r"""
     </div>
 
     <div class="platform-panel" id="platform-tiktok">
-      <div><strong>TikTok</strong> {% if social.tiktok.verified_name %}<span class="chip" style="background:rgba(61,220,151,.18);color:var(--ok)">Connected: {{social.tiktok.verified_name}}</span>{% elif social.tiktok.configured %}<span class="chip" style="color:var(--warn)">Saved, abhi connect nahi</span>{% else %}<span class="chip">Not set up</span>{% endif %}
-        <div class="hint">Pehle tareeqa chunein. Neeche sirf usi tareeqe ki settings nazar aayengi.</div></div>
+      <div><strong>TikTok</strong> {% if social.tiktok.verified_name %}<span class="chip" style="background:rgba(61,220,151,.18);color:var(--ok)">Connected: {{social.tiktok.verified_name}}</span>{% elif social.tiktok.configured %}<span class="chip" style="color:var(--warn)">Saved, not connected yet</span>{% else %}<span class="chip">Not set up</span>{% endif %}
+        <div class="hint">Pick a method first. Only that method's settings show below.</div></div>
       <form method="post" action="/social-settings" style="margin-top:6px">
         <input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="platform" value="tiktok">
         <input type="hidden" name="privacy" value="{{social.tiktok.privacy}}">
         <div class="mode-cards">
-          <label class="mode-card"><input type="radio" name="mode" value="zernio" {{'checked' if social.tiktok.mode=='zernio' else ''}}><span><b>Auto PUBLIC post (Zernio)</b><small>Recommended. Har video khud public, koi click nahi. Free (2 accounts).</small></span></label>
-          <label class="mode-card"><input type="radio" name="mode" value="draft" {{'checked' if social.tiktok.mode in ('draft','direct') else ''}}><span><b>TikTok drafts</b><small>Apni TikTok developer app se. Video phone ke inbox mein, aap Post karein.</small></span></label>
-          <label class="mode-card"><input type="radio" name="mode" value="private" {{'checked' if social.tiktok.mode=='private' else ''}}><span><b>Private post</b><small>Apni app se, "Only me". Aap TikTok Studio mein public karein. App audit ke baad.</small></span></label>
+          <label class="mode-card"><input type="radio" name="mode" value="zernio" {{'checked' if social.tiktok.mode=='zernio' else ''}}><span><b>Auto PUBLIC post (Zernio)</b><small>Recommended. Every video goes public automatically, no clicks. Free (2 accounts).</small></span></label>
+          <label class="mode-card"><input type="radio" name="mode" value="draft" {{'checked' if social.tiktok.mode in ('draft','direct') else ''}}><span><b>TikTok drafts</b><small>Uses your own TikTok developer app. The video lands in your phone inbox; you post it.</small></span></label>
+          <label class="mode-card"><input type="radio" name="mode" value="private" {{'checked' if social.tiktok.mode=='private' else ''}}><span><b>Private post</b><small>Uses your own app, "Only me". You make it public in TikTok Studio. Needs an app audit.</small></span></label>
         </div>
 
         <div class="tt-group" data-tt-for="zernio">
           <h4>Zernio settings</h4>
           <div class="platform-grid">
-            <label class="field">Zernio API key<input type="password" name="zernio_api_key" autocomplete="new-password" placeholder="{{'Saved - khaali chhorein to wahi rahegi' if social.tiktok.zernio else 'sk_... (zernio.com > API Keys)'}}"></label>
-            <label class="field">Is channel ka TikTok username<input type="text" name="zernio_username" value="{{social.tiktok.zernio_username}}" placeholder="e.g. trendnerve.global"></label>
+            <label class="field">Zernio API key<input type="password" name="zernio_api_key" autocomplete="new-password" placeholder="{{'Saved - leave blank to keep it' if social.tiktok.zernio else 'sk_... (zernio.com > API Keys)'}}"></label>
+            <label class="field">This channel's TikTok username<input type="text" name="zernio_username" value="{{social.tiktok.zernio_username}}" placeholder="e.g. trendnerve.global"></label>
           </div>
-          <div class="hint">Ek hi Zernio account sab channels ke liye. Har channel ka TikTok usi Zernio mein Connect karein aur yahan us ka username likhein. <a href="https://zernio.com" target="_blank">zernio.com</a></div>
+          <div class="hint">One Zernio account serves all channels. Connect each channel's TikTok in that same Zernio account and enter its username here. <a href="https://zernio.com" target="_blank">zernio.com</a></div>
         </div>
 
         <div class="tt-group" data-tt-for="draft private">
-          <h4>Apni TikTok developer app</h4>
+          <h4>Your own TikTok developer app</h4>
           <div class="platform-grid">
             <label class="field">Client Key<input type="text" name="client_key" value="{{social.tiktok.client_key}}" placeholder="developers.tiktok.com > app > Credentials"></label>
-            <label class="field">Client Secret<input type="password" name="client_secret" autocomplete="new-password" placeholder="Saved - khaali chhorein to wahi rahegi"></label>
+            <label class="field">Client Secret<input type="password" name="client_secret" autocomplete="new-password" placeholder="Saved - leave blank to keep it"></label>
           </div>
-          <details style="margin-top:8px"><summary class="hint" style="cursor:pointer">Tokens khud paste karne hain? (zaroorat nahi: neeche "Login with TikTok" use karein)</summary>
+          <details style="margin-top:8px"><summary class="hint" style="cursor:pointer">Want to paste tokens yourself? (Not needed: use "Login with TikTok" below)</summary>
             <div class="platform-grid" style="margin-top:8px">
               <label class="field">Access Token<input type="password" name="access_token" autocomplete="new-password" placeholder="{{'Saved' if social.tiktok.configured else 'Optional'}}"></label>
               <label class="field">Refresh Token<input type="password" name="refresh_token" autocomplete="new-password" placeholder="Optional"></label>
@@ -3716,7 +3713,7 @@ PAGE = r"""
           </details>
         </div>
 
-        <div class="row" style="margin-top:12px"><label class="chk"><input type="checkbox" name="auto_upload" {{'checked' if social.tiktok.auto_upload else ''}}> Har nayi video khud TikTok par bhejo</label><button class="green sm" type="submit">Save &amp; Connect</button></div>
+        <div class="row" style="margin-top:12px"><label class="chk"><input type="checkbox" name="auto_upload" {{'checked' if social.tiktok.auto_upload else ''}}> Send every new video to TikTok automatically</label><button class="green sm" type="submit">Save &amp; Connect</button></div>
       </form>
       <div class="row" style="margin-top:10px">
         <form method="post" action="/tiktok-login" data-tt-for="draft private"><input type="hidden" name="channel" value="{{ch.id}}"><button class="green sm" type="submit">Login with TikTok</button></form>
@@ -3737,17 +3734,17 @@ PAGE = r"""
       {% if social.tiktok.mode == 'zernio' %}
       <div class="guide-box" style="margin-top:12px">
         <div class="row" style="justify-content:space-between;align-items:center">
-          <strong>TikTok auto PUBLIC post: {{ 'ON' if social.tiktok.auto_upload else 'OFF (box tick karein)' }}{% if social.tiktok.verified_name %} &middot; {{ social.tiktok.verified_name }}{% endif %}</strong>
-          <button class="ghost sm" type="button" onclick="checkTikTokPosts('{{ch.id}}')">TikTok ki aakhri posts check karein</button>
+          <strong>TikTok auto PUBLIC post: {{ 'ON' if social.tiktok.auto_upload else 'OFF (tick the box)' }}{% if social.tiktok.verified_name %} &middot; {{ social.tiktok.verified_name }}{% endif %}</strong>
+          <button class="ghost sm" type="button" onclick="checkTikTokPosts('{{ch.id}}')">Check latest TikTok posts</button>
         </div>
-        <div id="tiktok-recent" class="hint" style="margin-top:8px">Button dabayein: Zernio se aakhri posts ka haal aayega (GitHub par bani posts bhi). <strong>failed</strong> dikhe to neeche "System kab ruk sakta hai" dekhein.</div>
+        <div id="tiktok-recent" class="hint" style="margin-top:8px">Click the button to get the status of the latest posts from Zernio (including posts made on GitHub). If you see <strong>failed</strong>, read "When the system can stop" below.</div>
       </div>
       <script>
       function checkTikTokPosts(channel){
-        var box=document.getElementById('tiktok-recent'); box.textContent='Zernio se pooch raha hoon...';
+        var box=document.getElementById('tiktok-recent'); box.textContent='Asking Zernio...';
         fetch('/tiktok-recent?channel='+encodeURIComponent(channel)).then(function(r){return r.json()}).then(function(d){
-          if(!d.ok){box.innerHTML='<span style="color:#ff8a8a">Zernio se jawab nahi aaya: </span>'; box.appendChild(document.createTextNode(d.error)); return;}
-          if(!d.posts.length){box.textContent='Abhi tak koi TikTok post nahi.'; return;}
+          if(!d.ok){box.innerHTML='<span style="color:#ff8a8a">No reply from Zernio: </span>'; box.appendChild(document.createTextNode(d.error)); return;}
+          if(!d.posts.length){box.textContent='No TikTok posts yet.'; return;}
           var t=document.createElement('table'); t.style.width='100%'; t.style.fontSize='13px';
           d.posts.forEach(function(p){
             var tr=t.insertRow(), a=tr.insertCell(), b=tr.insertCell(), c=tr.insertCell();
@@ -3761,95 +3758,95 @@ PAGE = r"""
       }
       </script>
       {% endif %}
-      <details class="guide-box"{{' open' if not social.tiktok.configured else ''}}><summary>TikTok connect karne ki poori guide (pehli dafa ~30 minute; URLs aur copy-paste text ke saath)</summary>
-        <p class="hint" style="margin-top:8px">Tarteeb yaad rakhein: <strong>Sandbox se connect &rarr; demo video record &rarr; Production submit</strong>. Production form demo video ke baghair save bhi nahi hota, aur review mein kuch din lagte hain. Sandbox mein review nahi hota, us se aaj hi drafts chalne lagte hain.</p>
+      <details class="guide-box"{{' open' if not social.tiktok.configured else ''}}><summary>Full guide to connect TikTok (~30 minutes the first time; with URLs and copy-paste text)</summary>
+        <p class="hint" style="margin-top:8px">Remember the order: <strong>connect with Sandbox &rarr; record a demo video &rarr; submit for Production</strong>. The Production form will not even save without a demo video, and the review takes a few days. Sandbox has no review, so drafts start working today.</p>
 
-        <h4>A. App banayein</h4><ol>
-        <li><a href="https://developers.tiktok.com/apps/" target="_blank">developers.tiktok.com/apps</a> &rarr; <strong>Connect an app</strong> (ya maujooda app kholein). Ownership: Individual.</li>
-        <li><strong>App icon:</strong> 1024&times;1024 PNG. Channel ka logo na ho to koi bhi saaf icon chalega.</li>
+        <h4>A. Create the app</h4><ol>
+        <li><a href="https://developers.tiktok.com/apps/" target="_blank">developers.tiktok.com/apps</a> &rarr; <strong>Connect an app</strong> (or open your existing app). Ownership: Individual.</li>
+        <li><strong>App icon:</strong> 1024&times;1024 PNG. If the channel has no logo, any clean icon works.</li>
         <li><strong>Category:</strong> Entertainment.</li>
-        <li><strong>Description</strong> (120 akshar tak):<code class="copy">Posts my own daily {{ch.genre or 'short'}} videos to my TikTok account as drafts, so I can review them before posting.</code></li>
+        <li><strong>Description</strong> (up to 120 characters):<code class="copy">Posts my own daily {{ch.genre or 'short'}} videos to my TikTok account as drafts, so I can review them before posting.</code></li>
         <li><strong>Terms of Service URL:</strong><code class="copy">{{tiktok_site}}terms.html</code><strong>Privacy Policy URL:</strong><code class="copy">{{tiktok_site}}privacy.html</code></li>
-        <li><strong>Platforms:</strong> sirf &#9745; <strong>Desktop</strong>. <strong>Web/Desktop URL</strong> mein website ka link jata hai, redirect nahi:<code class="copy">{{tiktok_site}}</code></li>
+        <li><strong>Platforms:</strong> only &#9745; <strong>Desktop</strong>. <strong>Web/Desktop URL</strong> takes the website link, not the redirect:<code class="copy">{{tiktok_site}}</code></li>
         </ol>
 
-        <h4>B. "This URL is not verified" ho to</h4><ol>
-        <li>Upar dayein <strong>URL properties</strong> &rarr; <strong>Verify properties</strong> &rarr; type <strong>URL prefix</strong> (Domain nahi) &rarr; URL: <code>{{tiktok_site}}</code></li>
-        <li>TikTok ki <code>tiktok&hellip;.txt</code> file download karein. <strong>Verify abhi na dabayein.</strong></li>
-        <li>Wahi file <strong>yahan upload karein</strong>. Bot isay website par khud bhejta hai (2&ndash;4 minute) aur Jobs mein "Live: &hellip;" aate hi TikTok mein <strong>Verify</strong> dabayein:
+        <h4>B. If you see "This URL is not verified"</h4><ol>
+        <li>Top right: <strong>URL properties</strong> &rarr; <strong>Verify properties</strong> &rarr; type <strong>URL prefix</strong> (not Domain) &rarr; URL: <code>{{tiktok_site}}</code></li>
+        <li>Download TikTok's <code>tiktok&hellip;.txt</code> file. <strong>Do not click Verify yet.</strong></li>
+        <li><strong>Upload that file here</strong>. The bot sends it to the website itself (2&ndash;4 minutes). As soon as "Live: &hellip;" shows in Jobs, click <strong>Verify</strong> in TikTok:
           <form method="post" action="/site-file" enctype="multipart/form-data" class="row" style="margin:8px 0;gap:10px;align-items:center">
             <input type="hidden" name="channel" value="{{ch.id}}">
             <input type="file" name="site_file" accept=".txt,.html" required>
-            <button class="green sm" type="submit">Upload &amp; website par lagao</button>
+            <button class="green sm" type="submit">Upload &amp; put on website</button>
           </form>
-          {% set present = site_extra_files() %}{% if present %}<span class="hint">Website par pehle se: {% for f in present %}<a href="{{tiktok_site}}{{f}}" target="_blank">{{f}}</a>{{ ', ' if not loop.last else '' }}{% endfor %}</span>{% endif %}
+          {% set present = site_extra_files() %}{% if present %}<span class="hint">Already on the website: {% for f in present %}<a href="{{tiktok_site}}{{f}}" target="_blank">{{f}}</a>{{ ', ' if not loop.last else '' }}{% endfor %}</span>{% endif %}
         </li>
-        <li>Verification har app aur har mode (Production / Sandbox) ki alag hoti hai. URL properties ke dropdown mein "for Production" / "for Sandbox" badal kar dekh lein. File ek dafa website par ho to baad mein sirf Verify dabana hota hai.</li>
+        <li>Verification is separate for each app and each mode (Production / Sandbox). Switch between "for Production" / "for Sandbox" in the URL properties dropdown to check both. Once the file is on the website, you only need to click Verify later.</li>
         </ol>
 
-        <h4>C. Products aur Scopes</h4><ol>
-        <li><strong>Add products</strong> &rarr; pehle <strong>Login Kit</strong>, phir <strong>Content Posting API</strong>. Share Kit, Webhooks, Data Portability add na karein.</li>
-        <li><strong>Login Kit &rarr; Redirect URI &rarr; Desktop*</strong> tab (Web tab nahi) mein bilkul yeh, aakhri <code>/</code> samet:<code class="copy">{{tiktok_redirect_uri}}</code></li>
-        <li>Content Posting API mein <strong>Direct Post off</strong> rakhein. <strong>Verify domains</strong> ki zaroorat nahi, bot video file khud bhejta hai.</li>
-        <li><strong>Scopes</strong> mein sirf <code>user.info.basic</code> aur <code>video.upload</code>. TikTok khud <code>user.info.profile</code>, <code>video.list</code> jaise extra scopes jor deta hai; unhe <strong>(&minus;)</strong> se hata dein, warna review late hota hai.</li>
+        <h4>C. Products and Scopes</h4><ol>
+        <li><strong>Add products</strong> &rarr; first <strong>Login Kit</strong>, then <strong>Content Posting API</strong>. Do not add Share Kit, Webhooks or Data Portability.</li>
+        <li><strong>Login Kit &rarr; Redirect URI &rarr; Desktop*</strong> tab (not the Web tab), exactly this, including the final <code>/</code>:<code class="copy">{{tiktok_redirect_uri}}</code></li>
+        <li>In Content Posting API keep <strong>Direct Post off</strong>. <strong>Verify domains</strong> is not needed; the bot sends the video file itself.</li>
+        <li><strong>Scopes</strong>: only <code>user.info.basic</code> and <code>video.upload</code>. TikTok adds extra scopes like <code>user.info.profile</code> and <code>video.list</code> by itself; remove them with <strong>(&minus;)</strong>, or the review takes longer.</li>
         </ol>
 
-        <h4>D. Sandbox (aaj hi connect karne ke liye)</h4><ol>
-        <li>Upar <strong>Sandbox</strong> tab &rarr; <strong>Create sandbox</strong>. Sandbox mein bhi A (icon, category, description, links, Desktop) aur C dobara bharein.</li>
-        <li><strong>Sandbox settings &rarr; Target Users &rarr; Add account</strong> &rarr; channel ka TikTok account. Is ke baghair login nahi hota.</li>
-        <li>Upar laal <strong>Apply changes</strong> dabayein jab tak "Saved" na aa jaye. "Unsaved changes" likha ho to kuch save nahi hua.</li>
+        <h4>D. Sandbox (to connect today)</h4><ol>
+        <li>At the top, <strong>Sandbox</strong> tab &rarr; <strong>Create sandbox</strong>. Fill in A (icon, category, description, links, Desktop) and C again in the Sandbox too.</li>
+        <li><strong>Sandbox settings &rarr; Target Users &rarr; Add account</strong> &rarr; the channel's TikTok account. Login does not work without this.</li>
+        <li>Click the red <strong>Apply changes</strong> at the top until "Saved" appears. If it says "Unsaved changes", nothing was saved.</li>
         </ol>
 
-        <h4>E. Bot se connect</h4><ol>
-        <li>Sandbox ki <strong>Credentials</strong> mein aankh ke icon se <strong>Client key</strong> aur <strong>Client secret</strong> copy karein (sandbox aur production ki keys alag hoti hain).</li>
-        <li>Upar Client Key / Client Secret paste karein, Access/Refresh Token khaali chhorein &rarr; <strong>Save TikTok Settings</strong>.</li>
-        <li><strong>Login with TikTok</strong> &rarr; channel ke TikTok account se login &rarr; <strong>Authorize</strong>. Upar "TikTok connected to: &hellip;" aa jayega. Login ~1 saal chalta hai; roz ka token bot khud renew karta hai.</li>
-        <li><strong>Automatically send new videos to drafts</strong> tick &rarr; Save. Test: Video Library mein kisi video par <strong>Send TikTok</strong>, phir TikTok app &rarr; Inbox / Profile &rarr; Drafts.</li>
-        <li><strong>Roz ki videos GitHub banata hai</strong>, is liye connect ke baad yeh login GitHub ko bhejna zaroori hai:<code class="copy">.venv\Scripts\python.exe scripts\setup_github_actions.py</code>Jab bhi TikTok dobara login ho ya keys badlein, yeh command phir chalayein.</li>
+        <h4>E. Connect to the bot</h4><ol>
+        <li>In the Sandbox <strong>Credentials</strong>, use the eye icon to copy the <strong>Client key</strong> and <strong>Client secret</strong> (sandbox and production keys are different).</li>
+        <li>Paste the Client Key / Client Secret above, leave Access/Refresh Token blank &rarr; <strong>Save TikTok Settings</strong>.</li>
+        <li><strong>Login with TikTok</strong> &rarr; log in with the channel's TikTok account &rarr; <strong>Authorize</strong>. "TikTok connected to: &hellip;" shows above. The login lasts ~1 year; the bot renews the daily token itself.</li>
+        <li><strong>Automatically send new videos to drafts</strong> tick &rarr; Save. Test: click <strong>Send TikTok</strong> on any video in Video Library, then TikTok app &rarr; Inbox / Profile &rarr; Drafts.</li>
+        <li><strong>GitHub makes the daily videos</strong>, so after connecting you must send this login to GitHub:<code class="copy">.venv\Scripts\python.exe scripts\setup_github_actions.py</code>Run this command again whenever you log in to TikTok again or change keys.</li>
         </ol>
 
         <h4>F. Production review (public app)</h4><ol>
-        <li><strong>Demo video</strong> (MP4, 50MB se kam): <kbd>Win</kbd>+<kbd>Alt</kbd>+<kbd>R</kbd> se screen record. Dikhayein: yeh dashboard &rarr; TikTok panel &rarr; Login with TikTok &rarr; authorize &rarr; "connected" &rarr; Send TikTok &rarr; phone mein draft. Koi purani YouTube video na lagayein; us se app reject hoti hai.</li>
-        <li><strong>"Explain how each product and scope works"</strong> mein:<code class="copy">This is a personal desktop tool that I run on my own computer to publish the short videos I create for my own TikTok account.
+        <li><strong>Demo video</strong> (MP4, under 50MB): record the screen with <kbd>Win</kbd>+<kbd>Alt</kbd>+<kbd>R</kbd>. Show: this dashboard &rarr; TikTok panel &rarr; Login with TikTok &rarr; authorize &rarr; "connected" &rarr; Send TikTok &rarr; the draft on the phone. Do not use an old YouTube video; that gets the app rejected.</li>
+        <li>In <strong>"Explain how each product and scope works"</strong>:<code class="copy">This is a personal desktop tool that I run on my own computer to publish the short videos I create for my own TikTok account.
 Login Kit (user.info.basic): I sign in with my own TikTok account so the tool can show which account is connected.
 Content Posting API (video.upload): the tool sends my finished videos to my TikTok inbox as drafts. I then open the TikTok app, review each draft, and post it myself. Nothing is posted automatically and no other users' data is collected.</code></li>
-        <li><strong>Submit for review</strong>. Approve hone ke baad production ki Client Key/Secret yahan paste karein, dobara <strong>Login with TikTok</strong>, aur E-5 wali command chalayein.</li>
+        <li><strong>Submit for review</strong>. Once approved, paste the production Client Key/Secret here, do <strong>Login with TikTok</strong> again, and run the command from E-5.</li>
         </ol>
 
-        <h4>G. Bina click ke PUBLIC auto post (Zernio, free)</h4><ol>
-        <li>TikTok apni app ko har post par insaan ke click ke baghair public post nahi karne deta. Zernio ki app TikTok se audit shuda hai, is liye woh API se seedha public post kar sakti hai. Pehle 2 accounts free, posts unlimited, card nahi chahiye.</li>
-        <li><a href="https://zernio.com" target="_blank">zernio.com</a> par free account banayein &rarr; <strong>Accounts / Connect</strong> &rarr; <strong>TikTok</strong> &rarr; channel ke TikTok account se login karke allow karein.</li>
-        <li>Zernio dashboard &rarr; <strong>API Keys</strong> &rarr; <strong>Create key</strong> &rarr; <code>sk_&hellip;</code> wali key copy karein (yeh sirf ek dafa dikhti hai).</li>
-        <li>Upar <strong>Zernio API key</strong> mein paste karein, <strong>Posting mode</strong> = "Auto PUBLIC post via Zernio", auto wala box tick &rarr; <strong>Save TikTok Settings</strong> &rarr; <strong>Verify TikTok</strong> ("&hellip; (via Zernio)" aana chahiye).</li>
-        <li>GitHub ko bhejein:<code class="copy">.venv\Scripts\python.exe scripts\setup_github_actions.py</code>Ab har nayi video YouTube ke saath TikTok par bhi khud public hogi, "AI-generated" label ke saath.</li>
-        <li><strong>Doosre channel ke liye:</strong> naya Zernio account nahi banana. Usi Zernio mein us channel ka TikTok bhi Connect karein, us channel ke TikTok panel mein <em>wahi</em> API key aur us ka <strong>Zernio TikTok username</strong> likhein. Free plan poore Zernio mein sirf pehle 2 social accounts tak hai; teesre par paisay lagte hain.</li>
-                <li>Yaad rahe: khabar bina dekhe public hogi. Ghalat video ho to TikTok Studio &rarr; Posts se delete karein.</li>
+        <h4>G. PUBLIC auto post with no clicks (Zernio, free)</h4><ol>
+        <li>TikTok does not let your own app post publicly without a human click on every post. Zernio's app is audited by TikTok, so it can post publicly straight through the API. First 2 accounts free, unlimited posts, no card needed.</li>
+        <li><a href="https://zernio.com" target="_blank">zernio.com</a> &rarr; create a free account &rarr; <strong>Accounts / Connect</strong> &rarr; <strong>TikTok</strong> &rarr; log in with the channel's TikTok account and allow.</li>
+        <li>Zernio dashboard &rarr; <strong>API Keys</strong> &rarr; <strong>Create key</strong> &rarr; copy the <code>sk_&hellip;</code> key (it is shown only once).</li>
+        <li>Paste it in <strong>Zernio API key</strong> above, <strong>Posting mode</strong> = "Auto PUBLIC post via Zernio", tick the auto box &rarr; <strong>Save TikTok Settings</strong> &rarr; <strong>Verify TikTok</strong> (you should see "&hellip; (via Zernio)").</li>
+        <li>Send to GitHub:<code class="copy">.venv\Scripts\python.exe scripts\setup_github_actions.py</code>Now every new video also goes public on TikTok automatically, along with YouTube, with an "AI-generated" label.</li>
+        <li><strong>For another channel:</strong> do not make a new Zernio account. Connect that channel's TikTok in the same Zernio, then in that channel's TikTok panel enter the <em>same</em> API key and its <strong>Zernio TikTok username</strong>. The free plan covers only the first 2 social accounts in all of Zernio; the third one costs money.</li>
+                <li>Remember: news goes public without review. If a video is wrong, delete it in TikTok Studio &rarr; Posts.</li>
         </ol>
 
-        <h4>H. Roz kya hota hai (Zernio mode)</h4><ol>
-        <li>GitHub din mein 4 dafa chalta hai (subah ~7:30, dopahar ~1:30, shaam ~7:30, raat ~1:30 Pakistan time). Har run mein channel ki video banti hai.</li>
-        <li>Video bante hi, quality check pass ho to, TikTok par <strong>schedule</strong> ho jati hai: agar YouTube par us ka public hone ka waqt tay hai to TikTok bhi <strong>usi waqt</strong>; warna pichhli TikTok post ke 3 ghante baad. Ek run ki kai videos ek saath public nahi hotin. YouTube ka quota TikTok ko nahi rokta.</li>
-        <li>Caption: video ka title + channel ke hashtags. TikTok par "AI-generated" label khud lagta hai. Long (5 minute) videos bhi TikTok par jaati hain.</li>
-        <li>Haal dekhne ke liye upar <strong>TikTok ki aakhri posts check karein</strong>: <span style="color:#5be39a">published</span> = live (title par click se TikTok khulega), <span style="color:#f5c56b">pending/publishing</span> = chal rahi hai, <span style="color:#ff8a8a">failed</span> = neeche wali list dekhein.</li>
+        <h4>H. What happens every day (Zernio mode)</h4><ol>
+        <li>GitHub runs 4 times a day (morning ~7:30, afternoon ~1:30, evening ~7:30, night ~1:30 Pakistan time). Each run makes the channel's video.</li>
+        <li>As soon as a video is made and passes the quality check, it is <strong>scheduled</strong> on TikTok: if it has a set public time on YouTube, TikTok uses <strong>the same time</strong>; otherwise 3 hours after the last TikTok post. Several videos from one run do not go public at once. The YouTube quota does not block TikTok.</li>
+        <li>Caption: the video title + the channel's hashtags. The "AI-generated" label is added on TikTok automatically. Long (5 minute) videos go to TikTok too.</li>
+        <li>To see the status, use <strong>Check latest TikTok posts</strong> above: <span style="color:#5be39a">published</span> = live (click the title to open TikTok), <span style="color:#f5c56b">pending/publishing</span> = in progress, <span style="color:#ff8a8a">failed</span> = see the list below.</li>
         </ol>
 
-        <h4>I. System kab ruk sakta hai, aur kya karein</h4><ol>
-        <li><strong>TikTok ka Zernio se rabta toot jaye</strong> (TikTok password badla, "Disconnect" hua, ya TikTok ne login khatam kiya): zernio.com &rarr; Connections &rarr; TikTok &rarr; dobara Connect. Bot mein kuch nahi badalna.</li>
-        <li><strong>Zernio API key delete/badli</strong>: nayi key upar box mein &rarr; Save &rarr; Verify &rarr; GitHub wali command (E-5) chalayein. Is ke baghair GitHub purani key se fail hota rahega.</li>
-        <li><strong>Teesra social account</strong> Zernio mein jora: free sirf 2 accounts tak hai, phir paisay lagte hain.</li>
-        <li><strong>TikTok ki had</strong>: ek account roz ~15 posts tak. Roz 2&ndash;3 videos is se bohat kam hain.</li>
-        <li><strong>Zernio ka rush</strong>: bina card wale free accounts ko TikTok ke rush ke waqt kabhi der ho sakti hai. Post "pending" rahe to thori der baad check karein.</li>
-        <li><strong>Video post hi na ho</strong> agar: quality check fail ho, duplicate ho, approval mode on ho, ya "Automatically send" ka box untick ho. Yeh jaan boojh kar rokta hai.</li>
-        <li><strong>TikTok khud post hata de</strong> (community guidelines, jang/siyasat ki khabar par): TikTok app ke inbox mein notice aata hai. Bot ko is ka pata nahi chalta.</li>
-        <li><strong>GitHub run hi na chale</strong> (GitHub band, ya secret purana): repo &rarr; Actions &rarr; Daily videos mein laal nishaan. Koi bhi key ya login badle to E-5 wali command zaroor chalayein.</li>
-        <li><strong>Ghalat khabar</strong>: ab bina dekhe public hoti hai. Nazar aaye to TikTok Studio &rarr; Posts se delete karein, aur YouTube Studio se bhi.</li>
+        <h4>I. When the system can stop, and what to do</h4><ol>
+        <li><strong>TikTok loses its link to Zernio</strong> (TikTok password changed, "Disconnect" was clicked, or TikTok ended the login): zernio.com &rarr; Connections &rarr; TikTok &rarr; Connect again. Nothing changes in the bot.</li>
+        <li><strong>Zernio API key deleted/changed</strong>: put the new key in the box above &rarr; Save &rarr; Verify &rarr; run the GitHub command (E-5). Without this, GitHub keeps failing with the old key.</li>
+        <li><strong>A third social account</strong> added to Zernio: free covers only 2 accounts; after that it costs money.</li>
+        <li><strong>TikTok's limit</strong>: one account can post up to ~15 times a day. 2&ndash;3 videos a day is far below that.</li>
+        <li><strong>Zernio is busy</strong>: free accounts without a card can sometimes be delayed when TikTok is busy. If a post stays "pending", check again a bit later.</li>
+        <li><strong>The video is not posted at all</strong> if: the quality check fails, it is a duplicate, approval mode is on, or the "Automatically send" box is unticked. This is on purpose.</li>
+        <li><strong>TikTok removes a post itself</strong> (community guidelines, war/politics news): a notice comes to the TikTok app inbox. The bot does not know about it.</li>
+        <li><strong>The GitHub run does not run at all</strong> (GitHub down, or an old secret): repo &rarr; Actions &rarr; Daily videos shows a red mark. Whenever any key or login changes, always run the E-5 command.</li>
+        <li><strong>Wrong news</strong>: it now goes public without review. If you spot it, delete it in TikTok Studio &rarr; Posts, and in YouTube Studio too.</li>
         </ol>
 
-        <h4>Masle aur hal</h4><ol>
-        <li><strong>redirect_uri</strong> error: Login Kit ke Desktop tab ka URI upar wale se harf-ba-harf match nahi.</li>
-        <li><strong>scope</strong> error: Scopes mein <code>video.upload</code> nahi, ya changes Apply nahi hue.</li>
-        <li>Login page par account qubool na ho: Sandbox ke Target Users mein woh account nahi.</li>
-        <li>"Please correct all errors before you save": koi lazmi box khaali hai (aksar page refresh se Description/Links mit jate hain), ya production mein demo video nahi.</li>
+        <h4>Problems and fixes</h4><ol>
+        <li><strong>redirect_uri</strong> error: the URI in the Login Kit Desktop tab does not match the one above letter for letter.</li>
+        <li><strong>scope</strong> error: <code>video.upload</code> is missing from Scopes, or the changes were not applied.</li>
+        <li>The login page rejects the account: that account is not in the Sandbox Target Users.</li>
+        <li>"Please correct all errors before you save": a required box is empty (a page refresh often clears Description/Links), or there is no demo video for production.</li>
         <li>Official docs: <a href="{{social.guides.tiktok}}" target="_blank">Content Posting API</a> &middot; <a href="https://developers.tiktok.com/doc/login-kit-desktop" target="_blank">Login Kit (Desktop)</a></li>
         </ol>
       </details>
@@ -3927,7 +3924,7 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
           </select>
         </label>
         <div class="row" style="margin-top:12px">
-          <label class="chk"><input type="checkbox" name="upload" checked title="YouTube par upload, aur Facebook/TikTok par bhi agar Connections mein auto ON hai"> Upload &amp; post</label>
+          <label class="chk"><input type="checkbox" name="upload" checked title="Uploads to YouTube, and to Facebook/TikTok too if auto is ON in Connections"> Upload &amp; post</label>
           <button type="submit">Create One Short</button>
         </div>
       </form>
@@ -3969,7 +3966,7 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
           </select>
         </label>
         <div class="row" style="margin-top:12px">
-          <label class="chk"><input type="checkbox" name="upload" checked title="YouTube par upload, aur Facebook/TikTok par bhi agar Connections mein auto ON hai"> Upload &amp; post</label>
+          <label class="chk"><input type="checkbox" name="upload" checked title="Uploads to YouTube, and to Facebook/TikTok too if auto is ON in Connections"> Upload &amp; post</label>
           <button class="pink" type="submit">Create One Long</button>
         </div>
       </form>
@@ -3977,13 +3974,13 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
       <div class="row" style="margin-top:14px">
         <form method="post" action="/long-auto" class="row">
           <input type="hidden" name="channel" value="{{ch.id}}">
-          <label class="chk"><input type="checkbox" name="upload" checked title="YouTube par upload, aur Facebook/TikTok par bhi agar Connections mein auto ON hai"> Upload &amp; post</label>
+          <label class="chk"><input type="checkbox" name="upload" checked title="Uploads to YouTube, and to Facebook/TikTok too if auto is ON in Connections"> Upload &amp; post</label>
           <button class="green" type="submit">Auto Long</button>
         </form>
         <form method="post" action="/long-batch" class="row">
           <input type="hidden" name="channel" value="{{ch.id}}">
           <input type="number" name="count" value="2" min="1" max="20" style="width:70px" title="long videos">
-          <label class="chk"><input type="checkbox" name="upload" checked title="YouTube par upload, aur Facebook/TikTok par bhi agar Connections mein auto ON hai"> Upload &amp; post</label>
+          <label class="chk"><input type="checkbox" name="upload" checked title="Uploads to YouTube, and to Facebook/TikTok too if auto is ON in Connections"> Upload &amp; post</label>
           <button class="ghost" type="submit">Create Batch</button>
         </form>
         <form method="post" action="/retry">
@@ -3999,11 +3996,11 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
           <input type="text" name="prompt" placeholder="e.g. A complete story about a brave little lion" required>
         </label>
         <div class="row" style="margin-top:12px">
-          <label class="chk"><input type="checkbox" name="upload" checked title="YouTube par upload, aur Facebook/TikTok par bhi agar Connections mein auto ON hai"> Upload &amp; post</label>
+          <label class="chk"><input type="checkbox" name="upload" checked title="Uploads to YouTube, and to Facebook/TikTok too if auto is ON in Connections"> Upload &amp; post</label>
           <button class="pink" type="submit">Create From My Topic</button>
         </div>
       </form>
-      <div class="action-note">Create as many long videos as needed for {{ch.name}}. <b>Upload &amp; post</b> off = video sirf dashboard mein rehti hai; on = banne ke foran baad YouTube par, aur Facebook/TikTok par bhi agar Connections mein un ka auto ON hai.</div>
+      <div class="action-note">Create as many long videos as needed for {{ch.name}}. <b>Upload &amp; post</b> off = the video stays in the dashboard only; on = right after it is made it goes to YouTube, and to Facebook/TikTok too if their auto is ON in Connections.</div>
     </div>
 
     <details class="card action-card buffer full advanced-card">
@@ -4036,8 +4033,8 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
       <form method="post" action="/custom" class="row">
         <input type="hidden" name="channel" value="{{ch.id}}">
         <input type="text" name="prompt" placeholder="Type your short-video idea..." required style="flex:1;min-width:260px">
-        <select name="scenes" style="max-width:200px" title="Lambai: har scene ek jumla (~6-7 second)"><option value="5">~30 sec (5 scenes)</option><option value="6" selected>~40 sec (6 scenes)</option><option value="8">~1 min (8 scenes)</option><option value="12">~1.5 min (12 scenes)</option></select>
-        <label class="chk" title="YouTube par upload, aur Facebook/TikTok par bhi agar Connections mein auto ON hai"><input type="checkbox" name="upload" checked> Upload &amp; post</label>
+        <select name="scenes" style="max-width:200px" title="Length: each scene is one sentence (~6-7 seconds)"><option value="5">~30 sec (5 scenes)</option><option value="6" selected>~40 sec (6 scenes)</option><option value="8">~1 min (8 scenes)</option><option value="12">~1.5 min (12 scenes)</option></select>
+        <label class="chk" title="Uploads to YouTube, and to Facebook/TikTok too if auto is ON in Connections"><input type="checkbox" name="upload" checked> Upload &amp; post</label>
         <button type="submit">Create Custom Short</button>
       </form>
       </div>
@@ -4059,13 +4056,13 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
     <div class="row" style="justify-content:space-between;gap:12px">
       <div><strong>📱 Phone notifications (Telegram)</strong>
         <span class="chip">{{ '✅ connected' if phone.ready else '❌ not connected' }}</span>
-        <div class="hint">Har upload, Video QA ki roki hui ya review wali video (Approve / Reject buttons ke sath), aur autopilot ke badlaav aap ke phone par. Telegram mein /status bhejein to aaj ka haal aata hai.</div></div>
+        <div class="hint">Every upload, every video held or flagged for review by Video QA (with Approve / Reject buttons), and autopilot changes go to your phone. Send /status in Telegram to get today's status.</div></div>
     </div>
     <ol class="hint" style="margin:10px 0 6px 18px;line-height:1.8">
-      <li>Telegram mein <a href="https://t.me/BotFather" target="_blank">@BotFather</a> kholein → <b>/newbot</b> → naam dein → jo token mile woh yahan paste karein.</li>
-      <li>BotFather ke diye link se apna naya bot kholein aur <b>Start</b> dabayein.</li>
-      <li><b>Connect &amp; test</b> dabayein: phone par test message aayega.</li>
-      <li><b>Send to GitHub</b> dabayein, taa ke roz ke GitHub runs bhi message bhejein aur aap ke Approve parhein.</li>
+      <li>In Telegram, open <a href="https://t.me/BotFather" target="_blank">@BotFather</a> → <b>/newbot</b> → give it a name → paste the token you get here.</li>
+      <li>Open your new bot from the link BotFather gives you and click <b>Start</b>.</li>
+      <li>Click <b>Connect &amp; test</b>: a test message arrives on your phone.</li>
+      <li>Click <b>Send to GitHub</b> so the daily GitHub runs also send messages and read your Approve replies.</li>
     </ol>
     <form method="post" action="/phone/token" class="row" style="gap:8px">
       <input type="hidden" name="channel" value="{{ch.id}}">
@@ -4171,7 +4168,7 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
 
   {# ============================================================ SEO EXPERT #}
   <section class="dash-section" id="section-seo">
-  <div class="section-head"><h2>SEO Expert</h2><div class="muted">Kaun si video kamzor hai, kya badalna hai, ek click mein</div></div>
+  <div class="section-head"><h2>SEO Expert</h2><div class="muted">Which videos are weak and what to change, in one click</div></div>
 
   <div class="card" style="margin-bottom:14px">
     <div class="row" style="justify-content:space-between;align-items:flex-start;gap:16px">
@@ -4179,45 +4176,45 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
         {% set a = studio.audit.result if studio.audit else {} %}
         <div class="st-big" style="color:{{ 'var(--ok)' if (a.score or 0) >= 70 else 'var(--warn)' }}">{{ a.score or '–' }}<span class="muted" style="font-size:15px">/100</span></div>
         <div><b>Channel SEO score</b>
-          <div class="hint">{% if studio.audit %}{{studio.audit.created_at[:10]}} · {{ a.videos_seen }} videos · {{ 'Analytics ke sath' if (a.data_used or {}).analytics else 'Analytics ke baghair' }}{% else %}Abhi audit nahi hua{% endif %}</div></div>
+          <div class="hint">{% if studio.audit %}{{studio.audit.created_at[:10]}} · {{ a.videos_seen }} videos · {{ 'with Analytics' if (a.data_used or {}).analytics else 'without Analytics' }}{% else %}No audit yet{% endif %}</div></div>
       </div>
       <div class="row" style="gap:8px">
-        <form method="post" action="/studio/seo-audit"><input type="hidden" name="channel" value="{{ch.id}}"><button class="green sm" type="submit">{{ 'Audit dobara' if studio.audit else 'Audit chalao' }}</button></form>
-        <form method="post" action="/studio/autopilot-run"><input type="hidden" name="channel" value="{{ch.id}}"><button class="ghost sm" type="submit">🤖 Autopilot abhi</button></form>
+        <form method="post" action="/studio/seo-audit"><input type="hidden" name="channel" value="{{ch.id}}"><button class="green sm" type="submit">{{ 'Audit again' if studio.audit else 'Run audit' }}</button></form>
+        <form method="post" action="/studio/autopilot-run"><input type="hidden" name="channel" value="{{ch.id}}"><button class="ghost sm" type="submit">🤖 Run autopilot now</button></form>
         {% if not studio.analytics_on %}<form method="post" action="/analytics-connect"><input type="hidden" name="channel" value="{{ch.id}}"><button class="ghost sm" type="submit">Connect Analytics</button></form>{% endif %}
       </div>
     </div>
     {% if a.problems %}
-    <div style="margin-top:14px"><b>3 kaam jo abhi karne hain</b></div>
+    <div style="margin-top:14px"><b>3 things to do now</b></div>
     <div class="st-steps">{% for p in a.problems[:3] %}
       <div class="st-step"><b>{{loop.index}}. {{p.issue}}</b><div>{{p.fix}}</div></div>{% endfor %}</div>
     {% endif %}
     {% if a.topics %}
-    <div style="margin-top:14px"><b>Agle topics</b> <span class="hint">🤖 SEO Expert roz in mein se ek khud "Agli videos ki line" mein daalta hai (Competitors tab); audit har hafte khud. Aap bhi button se daal sakte hain.</span></div>
+    <div style="margin-top:14px"><b>Next topics</b> <span class="hint">🤖 Every day the SEO Expert adds one of these to "Next videos line" by itself (Competitors tab); the audit runs weekly by itself. You can also add one with the button.</span></div>
     <div class="st-steps">{% for t in a.topics[:6] %}
       <form method="post" action="/queue/add" class="st-step">
         <input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="source" value="seo"><input type="hidden" name="topic" value="{{t.title}}"><input type="hidden" name="hook" value="{{t.hook}}"><input type="hidden" name="anchor" value="seo">
         <b>{{t.title}}</b><div class="hint">{{t.hook}}</div>
-        <button class="ghost sm" type="submit" style="margin-top:6px">➕ Agli video ki line</button>
+        <button class="ghost sm" type="submit" style="margin-top:6px">➕ Add to next videos line</button>
       </form>{% endfor %}</div>
     {% endif %}
     {% if a %}
-    <details class="st-more"><summary>Poori report (sab masle, keywords, formulas, istemaal hua data)</summary>
+    <details class="st-more"><summary>Full report (all problems, keywords, formulas, data used)</summary>
       <p>{{a.summary}}</p>
       {% if a.problems %}<table style="width:100%;border-collapse:collapse;margin:6px 0 12px">{% for p in a.problems %}<tr style="border-top:1px solid var(--line);vertical-align:top"><td style="width:28%"><b>{{p.issue}}</b></td><td class="muted" style="width:36%">{{p.why}}</td><td>{{p.fix}}</td></tr>{% endfor %}</table>{% endif %}
       {% if a.keywords %}<b>Keywords</b><div class="row" style="gap:6px;margin:6px 0 12px;flex-wrap:wrap">{% for k in a.keywords %}<span class="chip" title="{{k.intent}}">{{k.term}}</span>{% endfor %}</div>{% endif %}
       {% if a.title_formulas %}<b>Title formulas</b><ul>{% for f in a.title_formulas %}<li>{{f}}</li>{% endfor %}</ul>{% endif %}
-      {% set du = a.data_used or {} %}{% if du.search_terms %}<b>Log ye search kar ke aaye:</b> {% for t in du.search_terms %}<span class="chip">{{t[0]}} · {{t[1]}}</span> {% endfor %}{% endif %}
+      {% set du = a.data_used or {} %}{% if du.search_terms %}<b>People came by searching:</b> {% for t in du.search_terms %}<span class="chip">{{t[0]}} · {{t[1]}}</span> {% endfor %}{% endif %}
     </details>{% endif %}
   </div>
 
 
   <div class="card" style="margin-bottom:14px" id="seo-log">
-    <div class="row" style="justify-content:space-between;gap:12px"><div><b>🤖 SEO Expert ne kya kiya</b>
-      <div class="hint">{{seo_log.source}} ka record{% if seo_log.fetched %} · {{seo_log.fetched}}{% endif %}. Har tabdeeli ke 7 din baad views/din pehle aur baad mein naape jate hain.</div></div>
+    <div class="row" style="justify-content:space-between;gap:12px"><div><b>🤖 What the SEO Expert did</b>
+      <div class="hint">Record from {{seo_log.source}}{% if seo_log.fetched %} · {{seo_log.fetched}}{% endif %}. 7 days after each change, views/day before and after are measured.</div></div>
       <div class="row" style="gap:6px;flex-wrap:wrap">
-        <span class="st-badge better">⬆ behtar {{seo_log.better or 0}}</span><span class="st-badge">= barabar {{seo_log.same or 0}}</span>
-        <span class="st-badge weak">⬇ kam {{seo_log.worse or 0}}</span><span class="st-badge measuring">⏳ naap rahe {{seo_log.waiting or 0}}</span></div></div>
+        <span class="st-badge better">⬆ better {{seo_log.better or 0}}</span><span class="st-badge">= same {{seo_log.same or 0}}</span>
+        <span class="st-badge weak">⬇ worse {{seo_log.worse or 0}}</span><span class="st-badge measuring">⏳ measuring {{seo_log.waiting or 0}}</span></div></div>
     {% for d in seo_log.days %}
     <div style="margin-top:12px"><b>{{d.day}}</b></div>
     {% for it in d['items'] %}
@@ -4225,13 +4222,13 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
       {% if it.video_id and it.kind in ('seo','thumbnail','cleanup') %}<a href="https://www.youtube.com/watch?v={{it.video_id}}" target="_blank"><img src="https://i.ytimg.com/vi/{{it.video_id}}/mqdefault.jpg" width="96" height="54" loading="lazy" style="border-radius:6px"></a>{% else %}<span style="font-size:22px;width:96px;text-align:center">{{it.icon}}</span>{% endif %}
       <div style="flex:1;min-width:0"><b>{{it.icon}} {{it.label}}</b>
         {% if it.kind == 'seo' and it.change %}<div style="font-size:13px"><span class="muted"><s>{{it.change.old_title}}</s></span><br>➜ <b>{{it.change.new_title}}</b></div>
-          <div class="hint">Badla: {{it.change.fields.replace(',', ', ')}} · us waqt {{it.change.views_at_apply}} views, {{ '%.2f'|format(it.change.before_per_day or 0) }}/din</div>
-          {% if it.change.result %}<div style="font-size:12px;color:{{ 'var(--ok)' if it.change.result == 'better' else ('var(--warn)' if it.change.result == 'worse' else 'inherit') }}">7 din baad: {{ '%.2f'|format(it.change.after_per_day or 0) }}/din · {{ {'better':'⬆ behtar','worse':'⬇ kam','same':'= barabar'}.get(it.change.result, it.change.result) }}</div>{% else %}<div class="hint">⏳ Nateeja {{ it.at[:10] }} se 7 din baad</div>{% endif %}
+          <div class="hint">Changed: {{it.change.fields.replace(',', ', ')}} · at that time {{it.change.views_at_apply}} views, {{ '%.2f'|format(it.change.before_per_day or 0) }}/day</div>
+          {% if it.change.result %}<div style="font-size:12px;color:{{ 'var(--ok)' if it.change.result == 'better' else ('var(--warn)' if it.change.result == 'worse' else 'inherit') }}">After 7 days: {{ '%.2f'|format(it.change.after_per_day or 0) }}/day · {{ {'better':'⬆ better','worse':'⬇ worse','same':'= same'}.get(it.change.result, it.change.result) }}</div>{% else %}<div class="hint">⏳ Result 7 days after {{ it.at[:10] }}</div>{% endif %}
         {% else %}<div style="font-size:13px">{{it.title}}</div><div class="hint">{{it.result}}</div>{% endif %}
       </div>
       <span class="muted" style="font-size:12px">{{it.at[11:16]}} UTC</span>
     </div>{% endfor %}
-    {% else %}<div class="muted" style="margin-top:8px">Abhi koi kaam record nahi hua (GitHub ka haal load ho raha ho to thodi der baad dekhein).</div>{% endfor %}
+    {% else %}<div class="muted" style="margin-top:8px">Nothing recorded yet (if the GitHub status is still loading, check again in a moment).</div>{% endfor %}
   </div>
   <div class="card" style="margin-bottom:14px">
     <div class="row" style="justify-content:space-between"><b>Videos ({{studio.rows|length}})</b>
@@ -4241,26 +4238,26 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
     <div class="st-row">
       <img src="https://i.ytimg.com/vi/{{v.id}}/mqdefault.jpg" width="112" height="63" loading="lazy">
       <div style="flex:1;min-width:0"><a href="https://www.youtube.com/watch?v={{v.id}}" target="_blank" style="color:inherit"><b>{{v.title}}</b></a>
-        <div class="muted" style="font-size:12px">{{ 'Short' if v.short else 'Long' }} · {{v.views}} views · {{v.pace}}/din · {{v.age}} din purani</div></div>
+        <div class="muted" style="font-size:12px">{{ 'Short' if v.short else 'Long' }} · {{v.views}} views · {{v.pace}}/day · {{v.age}} days old</div></div>
       <span class="st-badge {{v.state}}">{{v.state_label}}</span>
       <div class="row" style="gap:6px">
-        <a href="/?channel={{ch.id}}&vid={{v.id}}#seo"><button class="ghost sm" type="button">Dekho</button></a>
-        {% if v.state == 'weak' %}<span class="hint" style="font-size:12px">🤖 Autopilot khud theek karega</span>{% endif %}
-        {% if v.privacy == 'public' and v.state != 'measuring' %}<form method="post" action="/studio/seo-auto" onsubmit="return confirm('Abhi naya title, tags aur description YouTube par lagayein?')" title="Intezar nahi karna? Abhi optimize karo"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="vid" value="{{v.id}}"><button class="ghost sm" type="submit" style="font-size:11px;padding:3px 8px">abhi</button></form>{% endif %}
+        <a href="/?channel={{ch.id}}&vid={{v.id}}#seo"><button class="ghost sm" type="button">View</button></a>
+        {% if v.state == 'weak' %}<span class="hint" style="font-size:12px">🤖 Autopilot will fix it</span>{% endif %}
+        {% if v.privacy == 'public' and v.state != 'measuring' %}<form method="post" action="/studio/seo-auto" onsubmit="return confirm('Apply a new title, tags and description on YouTube now?')" title="No need to wait: optimize now"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="vid" value="{{v.id}}"><button class="ghost sm" type="submit" style="font-size:11px;padding:3px 8px">now</button></form>{% endif %}
       </div>
-    </div>{% else %}<div class="muted">Videos load nahi huin.</div>{% endfor %}
+    </div>{% else %}<div class="muted">Videos did not load.</div>{% endfor %}
   </div>
 
   {% if studio.selected %}{% set v = studio.selected %}
   <div class="card" style="margin-bottom:14px" id="seo-detail">
     <form method="post" action="/studio/seo-video" class="row" style="justify-content:space-between">
       <input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="vid" value="{{v.id}}">
-      <div><b>{{v.title}}</b><div class="muted">Pehle dekh kar khud chunna ho to yahan</div></div>
-      <button class="ghost sm" type="submit">{{ 'Dobara likho' if studio.seo_video else 'Suggestions likho' }}</button>
+      <div><b>{{v.title}}</b><div class="muted">To review and pick yourself first, use this</div></div>
+      <button class="ghost sm" type="submit">{{ 'Write again' if studio.seo_video else 'Write suggestions' }}</button>
     </form>
     {% if studio.seo_video %}{% set r = studio.seo_video.result %}
     {% if r.why %}<div class="hint" style="margin:10px 0">{{r.why}}</div>{% endif %}
-    <form method="post" action="/studio/seo-apply" onsubmit="return confirm('Ye badlaav YouTube par lagayein?')">
+    <form method="post" action="/studio/seo-apply" onsubmit="return confirm('Apply these changes on YouTube?')">
       <input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="vid" value="{{v.id}}">
       <label class="row" style="gap:6px;margin-top:8px"><input type="checkbox" name="apply" value="title" checked> <b>Title</b></label>
       {% for t in r.titles %}<label class="row" style="gap:6px;margin-left:20px"><input type="radio" name="title" value="{{t}}" {{ 'checked' if loop.index0 == r.best }}> {{t}}</label>{% endfor %}
@@ -4272,11 +4269,11 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
     </form>{% endif %}
   </div>{% endif %}
 
-  <details class="card st-more" style="margin-bottom:14px"><summary><b>Kya badla aur nateeja</b> ({{studio.changes|length}} badlaav · autopilot log)</summary>
-    <form method="post" action="/studio/seo-measure" style="margin:8px 0"><input type="hidden" name="channel" value="{{ch.id}}"><button class="ghost sm" type="submit">Nateeje check karo</button></form>
+  <details class="card st-more" style="margin-bottom:14px"><summary><b>What changed and the results</b> ({{studio.changes|length}} changes · autopilot log)</summary>
+    <form method="post" action="/studio/seo-measure" style="margin:8px 0"><input type="hidden" name="channel" value="{{ch.id}}"><button class="ghost sm" type="submit">Check results</button></form>
     {% for c in studio.changes %}
-    <div class="st-row"><span class="st-badge {{c.result or 'measuring'}}">{{ {'better':'⬆ behtar','worse':'⬇ kam','same':'≈ same'}.get(c.result, '⏳ 7 din') }}</span>
-      <div style="flex:1"><b>{{(c.new_title or c.video_id)[:70]}}</b><div class="muted" style="font-size:12px">{{c.applied_at[:10]}} · {{c.fields}} · pehle {{ '%.1f'|format(c.before_per_day) if c.before_per_day is not none else '-' }}/din → baad {{ '%.1f'|format(c.after_per_day) if c.after_per_day is not none else '…' }}/din</div></div></div>
+    <div class="st-row"><span class="st-badge {{c.result or 'measuring'}}">{{ {'better':'⬆ better','worse':'⬇ worse','same':'≈ same'}.get(c.result, '⏳ 7 days') }}</span>
+      <div style="flex:1"><b>{{(c.new_title or c.video_id)[:70]}}</b><div class="muted" style="font-size:12px">{{c.applied_at[:10]}} · {{c.fields}} · before {{ '%.1f'|format(c.before_per_day) if c.before_per_day is not none else '-' }}/day → after {{ '%.1f'|format(c.after_per_day) if c.after_per_day is not none else '…' }}/day</div></div></div>
     {% endfor %}
     {% for l in studio.autopilot.log[:15] %}<div class="muted" style="font-size:12px;padding:3px 0">🤖 {{l.at[:16].replace('T',' ')}} · {{l.kind}} · {{l.title[:50]}} · {{l.result[:90]}}</div>{% endfor %}
   </details>
@@ -4284,18 +4281,18 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
 
   {# ============================================================ THUMBNAIL STUDIO #}
   <section class="dash-section" id="section-thumbs">
-  <div class="section-head"><h2>Thumbnail Studio</h2><div class="muted">Har video ka thumbnail check, ghalat ho to khud theek ({{studio.style or 'no style'}} style)</div></div>
+  <div class="section-head"><h2>Thumbnail Studio</h2><div class="muted">Checks every video's thumbnail and fixes wrong ones itself ({{studio.style or 'no style'}} style)</div></div>
   {% set bad = studio.health|selectattr('problem')|list %}
   <div class="card" style="margin-bottom:14px">
     <div class="row" style="justify-content:space-between;gap:12px">
-      <div><span class="st-big" style="color:{{ 'var(--ok)' if not bad else 'var(--warn)' }}">{{ bad|length }}</span> <b>thumbnail theek karne hain</b>
-        <div class="hint">{% if studio.health %}{{ studio.health|length }} videos check huin · {{ (studio.health|map(attribute='checked_at')|max)[:16].replace('T',' ') }}{% else %}Abhi check nahi hua{% endif %} · 🤖 Guardian har ~2 ghante khud check karta hai aur saved card wapas lagata hai; naya design autopilot roz khud banata hai. Aap ko kuch dabana nahi.</div></div>
+      <div><span class="st-big" style="color:{{ 'var(--ok)' if not bad else 'var(--warn)' }}">{{ bad|length }}</span> <b>thumbnails to fix</b>
+        <div class="hint">{% if studio.health %}{{ studio.health|length }} videos checked · {{ (studio.health|map(attribute='checked_at')|max)[:16].replace('T',' ') }}{% else %}Not checked yet{% endif %} · 🤖 Guardian checks every ~2 hours and puts the saved card back; autopilot makes a new design every day. You don't need to click anything.</div></div>
       <div class="row" style="gap:8px">
-        <form method="post" action="/studio/thumbs-check"><input type="hidden" name="channel" value="{{ch.id}}"><button class="ghost sm" type="submit">🔍 Sab check karo</button></form>
-        <form method="post" action="/studio/thumbs-fix" onsubmit="return confirm('Saare ghalat thumbnails theek karein?')"><input type="hidden" name="channel" value="{{ch.id}}"><button class="ghost sm" type="submit" {{ '' if bad else 'disabled' }}>🛠 Abhi sab theek karo</button></form>
+        <form method="post" action="/studio/thumbs-check"><input type="hidden" name="channel" value="{{ch.id}}"><button class="ghost sm" type="submit">🔍 Check all</button></form>
+        <form method="post" action="/studio/thumbs-fix" onsubmit="return confirm('Fix all wrong thumbnails?')"><input type="hidden" name="channel" value="{{ch.id}}"><button class="ghost sm" type="submit" {{ '' if bad else 'disabled' }}>🛠 Fix all now</button></form>
       </div>
     </div>
-    <div class="hint" style="margin-top:6px">Theek karna: bot ka save kiya hua card dobara lagta hai; woh na ho to SEO Expert ke title se naya card banta hai (Cloudflare ki 1 tasveer).</div>
+    <div class="hint" style="margin-top:6px">Fixing: the bot's saved card is put back; if there is none, a new card is made from the SEO Expert's title (1 Cloudflare image).</div>
   </div>
   <div class="card" style="margin-bottom:14px">
     {% for h in studio.health %}
@@ -4304,11 +4301,11 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
       <div style="flex:1;min-width:0"><b>{{h.title}}</b><div class="muted" style="font-size:12px">{{ 'Short' if h.short else 'Long' }}{% if h.note %} · {{h.note}}{% endif %}</div></div>
       <span class="st-badge {{h.state}}">{{h.label}}</span>
       <div class="row" style="gap:6px">
-        {% if h.problem %}<span class="hint" style="font-size:12px">🤖 Khud theek hoga</span>
-        <form method="post" action="/studio/thumbs-fix" title="Intezar nahi karna? Abhi theek karo"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="vid" value="{{h.video_id}}"><button class="ghost sm" type="submit" style="font-size:11px;padding:3px 8px">abhi</button></form>{% endif %}
-        <a href="/?channel={{ch.id}}&vid={{h.video_id}}#thumbs"><button class="ghost sm" type="button">Naya design</button></a>
+        {% if h.problem %}<span class="hint" style="font-size:12px">🤖 Will be fixed automatically</span>
+        <form method="post" action="/studio/thumbs-fix" title="No need to wait: fix it now"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="vid" value="{{h.video_id}}"><button class="ghost sm" type="submit" style="font-size:11px;padding:3px 8px">now</button></form>{% endif %}
+        <a href="/?channel={{ch.id}}&vid={{h.video_id}}#thumbs"><button class="ghost sm" type="button">New design</button></a>
       </div>
-    </div>{% else %}<div class="muted">"Sab check karo" dabayein: har video ka thumbnail YouTube se dekha jayega.</div>{% endfor %}
+    </div>{% else %}<div class="muted">Click "Check all": every video's thumbnail will be checked on YouTube.</div>{% endfor %}
   </div>
   {% if studio.selected %}{% set v = studio.selected %}
   <div class="card" style="margin-bottom:14px">
@@ -4317,8 +4314,8 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
       <form method="post" action="/studio/thumb-design" style="flex:1">
         <input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="vid" value="{{v.id}}">
         <b>{{v.title}}</b>
-        <input name="direction" placeholder="Design ka idea (optional)" style="width:100%;margin:8px 0">
-        <div class="row"><select name="count"><option>1</option><option selected>2</option><option>3</option></select><button class="green sm" type="submit">Design banao</button></div>
+        <input name="direction" placeholder="Design idea (optional)" style="width:100%;margin:8px 0">
+        <div class="row"><select name="count"><option>1</option><option selected>2</option><option>3</option></select><button class="green sm" type="submit">Make design</button></div>
       </form>
     </div>
     {% if studio.variants %}
@@ -4326,10 +4323,10 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
       {% for d in studio.variants %}
       <div class="st-card">
         <img src="/studio/thumb/{{ch.id}}/{{v.id}}/{{d.file}}" style="width:100%;border-radius:6px">
-        <form method="post" action="/studio/thumb-set" onsubmit="return confirm('Ye thumbnail YouTube par lagayein?')" style="margin:6px 0"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="vid" value="{{v.id}}"><input type="hidden" name="file" value="{{d.file}}"><button class="green sm" type="submit" {{ 'disabled' if d.check != 'ok' }}>YouTube par lagao</button></form>
+        <form method="post" action="/studio/thumb-set" onsubmit="return confirm('Set this thumbnail on YouTube?')" style="margin:6px 0"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="vid" value="{{v.id}}"><input type="hidden" name="file" value="{{d.file}}"><button class="green sm" type="submit" {{ 'disabled' if d.check != 'ok' }}>Set on YouTube</button></form>
         {% if studio.editable %}<form method="post" action="/studio/thumb-redraw"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="vid" value="{{v.id}}"><input type="hidden" name="file" value="{{d.file}}">
           {% for k in studio.editable %}<input name="{{k}}" value="{{d.plan.get(k, '')}}" placeholder="{{k}}" style="width:100%;margin-top:4px">{% endfor %}
-          <button class="ghost sm" type="submit" style="margin-top:4px">Apne alfaaz se dobara</button></form>{% endif %}
+          <button class="ghost sm" type="submit" style="margin-top:4px">Redo with my words</button></form>{% endif %}
       </div>{% endfor %}
     </div>{% endif %}
   </div>{% endif %}
@@ -4337,93 +4334,93 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
 
   {# ============================================================ COMPETITORS #}
   <section class="dash-section" id="section-rivals">
-  <div class="section-head"><h2>Competitors</h2><div class="muted">Jo topic un ke liye chal raha hai, us par hamari behtar aur apni video</div></div>
+  <div class="section-head"><h2>Competitors</h2><div class="muted">Topics working for them, made into our own, better videos</div></div>
   <div class="card" style="margin-bottom:14px">
     <div class="row" style="justify-content:space-between;gap:12px;align-items:flex-start">
-      <div><b>Kaise kaam karta hai</b>
-        <div class="hint">🤖 <b>Sab khud hota hai, aap ko kuch dabana nahi.</b> 1) Competitors ki pichle 30 din ki videos padhi jati hain. 2) Jo video un ke aam se kai guna zyada chali (<b>Nx</b>), us ka topic "garam" hai. 3) Roz ka GitHub run khud sab se garam topic par hamari apni video banata hai (un ke alfaaz, footage ya thumbnail kabhi copy nahi). Neeche kisi bhi topic par abhi bhi bana sakte hain, ya <b>🔍 Analyse</b> se dekhein us video mein kya kaam kar raha hai.</div></div>
-      <form method="post" action="/studio/competitor-hooks"><input type="hidden" name="channel" value="{{ch.id}}"><button class="ghost sm" type="submit">Patterns ka tajziya</button></form>
+      <div><b>How it works</b>
+        <div class="hint">🤖 <b>It all runs by itself; you don't need to click anything.</b> 1) Competitors' videos from the last 30 days are read. 2) A video that did many times better than their usual (<b>Nx</b>) has a "hot" topic. 3) The daily GitHub run makes our own video on the hottest topic (their words, footage or thumbnails are never copied). You can still make one now on any topic below, or use <b>🔍 Analyse</b> to see what works in that video.</div></div>
+      <form method="post" action="/studio/competitor-hooks"><input type="hidden" name="channel" value="{{ch.id}}"><button class="ghost sm" type="submit">Analyse patterns</button></form>
     </div>
     <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:10px">{% for c in comp.channels %}
       <a href="{{c.link}}" target="_blank" class="chip" style="text-decoration:none">{% if c.avatar %}<img src="{{c.avatar}}" style="width:16px;height:16px;border-radius:50%;vertical-align:middle"> {% endif %}{{c.name or c.url}} · {{c.subs_text}}</a>{% endfor %}
-      <details style="display:inline-block"><summary class="chip" style="cursor:pointer">✎ Competitors badlo</summary>
+      <details style="display:inline-block"><summary class="chip" style="cursor:pointer">✎ Change competitors</summary>
         <form method="post" action="/competitors/save" class="row" style="gap:8px;margin-top:8px"><input type="hidden" name="channel" value="{{ch.id}}">
-          <textarea name="urls" rows="3" placeholder="https://www.youtube.com/@name (ek line mein ek)" style="min-width:360px">{{ (comp.channels|map(attribute='url')|list)|join('\n') }}</textarea>
+          <textarea name="urls" rows="3" placeholder="https://www.youtube.com/@name (one per line)" style="min-width:360px">{{ (comp.channels|map(attribute='url')|list)|join('\n') }}</textarea>
           <button class="ghost sm" type="submit">Save &amp; read</button></form></details>
     </div>
   </div>
 
   <div class="card" style="margin-bottom:14px;border-color:#3f7a5a" id="next-line">
     <div class="row" style="justify-content:space-between;gap:12px;align-items:flex-start">
-      <div><b>📋 Agli videos ki line</b> <span class="chip">{{queue.waiting}} intezar mein</span>
-        <div class="hint">Jo topic yahan hai, wo seedha GitHub par jata hai. Is channel ki agli daily run pehle isi line se topic leti hai, phir competitors aur apni list se. Script, title aur tasveerein hamari apni hoti hain. SEO Expert, Analyse aur garam topics ke <b>➕ Line</b> button bhi yahin daalte hain.</div></div>
+      <div><b>📋 Next videos line</b> <span class="chip">{{queue.waiting}} waiting</span>
+        <div class="hint">Topics here go straight to GitHub. This channel's next daily run takes its topic from this line first, then from competitors and our own list. The script, title and pictures are always our own. The <b>➕ Line</b> buttons in SEO Expert, Analyse and hot topics also add here.</div></div>
     </div>
     <form method="post" action="/queue/add" class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap">
       <input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="source" value="owner"><input type="hidden" name="anchor" value="rivals">
-      <input name="title" placeholder="Topic, jaise: Could thorium reactors power cities by 2050?" style="flex:2;min-width:260px" required>
-      <input name="hook" placeholder="Hook (marzi): pehli line kya ho" style="flex:2;min-width:200px">
-      <select name="kind"><option value="any">Short ya Long</option><option value="short">Sirf Short</option><option value="long">Sirf Long</option></select>
-      <button class="green sm" type="submit">➕ Line mein daalo</button>
+      <input name="title" placeholder="Topic, like: Could thorium reactors power cities by 2050?" style="flex:2;min-width:260px" required>
+      <input name="hook" placeholder="Hook (optional): what the first line should be" style="flex:2;min-width:200px">
+      <select name="kind"><option value="any">Short or Long</option><option value="short">Short only</option><option value="long">Long only</option></select>
+      <button class="green sm" type="submit">➕ Add to line</button>
     </form>
     {% for q in queue.rows %}
     <div class="st-row">
-      <span class="st-badge {{ 'better' if q.state == 'used' else 'measuring' }}">{{ '✅ bani' if q.state == 'used' else '⏳ ' ~ loop.index ~ ' number' }}</span>
+      <span class="st-badge {{ 'better' if q.state == 'used' else 'measuring' }}">{{ '✅ made' if q.state == 'used' else '⏳ number ' ~ loop.index }}</span>
       <div style="flex:1;min-width:0"><b>{{q.title}}</b>
-        <div class="muted" style="font-size:12px">{{ '🤖 SEO Expert ne khud chuna' if q.auto else {'owner':'👤 aap ne','seo':'🔎 SEO Expert (aap ne daala)','competitor':'🔥 competitor ka garam topic'}.get(q.source, q.source) }}{% if q.ratio %} · {{q.ratio}}x{% endif %} · {{ {'any':'Short/Long','short':'Short','long':'Long'}.get(q.kind, q.kind) }} · {{q.added_at[:10]}}{% if q.hook %} · hook: "{{q.hook[:80]}}"{% endif %}</div>
-        {% if q.state == 'used' %}<div style="font-size:12px;color:var(--ok)">{{q.used_at[:16].replace('T',' ')}} · {{q.our_title or 'video bani'}}</div>{% endif %}</div>
+        <div class="muted" style="font-size:12px">{{ '🤖 picked by SEO Expert' if q.auto else {'owner':'👤 added by you','seo':'🔎 SEO Expert (added by you)','competitor':'🔥 hot competitor topic'}.get(q.source, q.source) }}{% if q.ratio %} · {{q.ratio}}x{% endif %} · {{ {'any':'Short/Long','short':'Short','long':'Long'}.get(q.kind, q.kind) }} · {{q.added_at[:10]}}{% if q.hook %} · hook: "{{q.hook[:80]}}"{% endif %}</div>
+        {% if q.state == 'used' %}<div style="font-size:12px;color:var(--ok)">{{q.used_at[:16].replace('T',' ')}} · {{q.our_title or 'video made'}}</div>{% endif %}</div>
       {% if q.state != 'used' %}<div class="row" style="gap:6px">
-        {% if not q.auto %}<form method="post" action="/queue/up"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="id" value="{{q.id}}"><button class="ghost sm" type="submit" title="Upar karo">↑</button></form>{% endif %}
-        <form method="post" action="/queue/remove"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="id" value="{{q.id}}"><button class="ghost sm" type="submit" title="Hatao">✕</button></form></div>{% endif %}
-    </div>{% else %}<div class="muted" style="margin-top:8px">Line khaali hai. Khaali ho to bot khud competitors ke garam topic ya apni list se banata hai.</div>{% endfor %}
-    {% if not queue.from_github %}<div class="hint" style="margin-top:6px">GitHub ka haal load ho raha hai; "bani" wali halat thodi der mein dikhegi.</div>{% endif %}
+        {% if not q.auto %}<form method="post" action="/queue/up"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="id" value="{{q.id}}"><button class="ghost sm" type="submit" title="Move up">↑</button></form>{% endif %}
+        <form method="post" action="/queue/remove"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="id" value="{{q.id}}"><button class="ghost sm" type="submit" title="Remove">✕</button></form></div>{% endif %}
+    </div>{% else %}<div class="muted" style="margin-top:8px">The line is empty. When it is empty, the bot picks a hot competitor topic or one from our own list.</div>{% endfor %}
+    {% if not queue.from_github %}<div class="hint" style="margin-top:6px">Loading GitHub status; the "made" state will show in a moment.</div>{% endif %}
   </div>
 
   {% if studio.cv_analysis %}{% set z = studio.cv_analysis.result %}
   <div class="card" style="margin-bottom:14px;border-color:#5268a5" id="cv">
     <div class="row" style="gap:14px;align-items:flex-start">
       <img src="https://i.ytimg.com/vi/{{z.video_id}}/mqdefault.jpg" width="240" style="border-radius:8px">
-      <div style="flex:1"><b>{{z.their_title}}</b><div class="muted">{{z.channel_title}} · {{z.views}} views · {{ '%.1f'|format(z.ratio or 0) }}x aam se{% if not z.saw_thumbnail %} · thumbnail dekha nahi ja saka{% endif %}</div>
+      <div style="flex:1"><b>{{z.their_title}}</b><div class="muted">{{z.channel_title}} · {{z.views}} views · {{ '%.1f'|format(z.ratio or 0) }}x usual{% if not z.saw_thumbnail %} · could not see the thumbnail{% endif %}</div>
         <div style="margin-top:8px;font-size:15px">💡 {{z.verdict}}</div></div>
     </div>
     <div class="st-steps">
-      <div class="st-step"><b>🎣 Hook</b>{{z.hook.promise}}<div class="hint">{{z.hook.type}} · shuru mein shayad: "{{z.hook.likely_opening}}"</div></div>
-      <div class="st-step"><b>🏷 Title</b>{{z.title.formula}}<div class="hint">Taqatwar alfaaz: {{(z.title.power_words or [])|join(', ')}}</div></div>
+      <div class="st-step"><b>🎣 Hook</b>{{z.hook.promise}}<div class="hint">{{z.hook.type}} · likely opening: "{{z.hook.likely_opening}}"</div></div>
+      <div class="st-step"><b>🏷 Title</b>{{z.title.formula}}<div class="hint">Power words: {{(z.title.power_words or [])|join(', ')}}</div></div>
       <div class="st-step"><b>🖼 Thumbnail</b>"{{z.thumbnail.text}}" · {{z.thumbnail.emotion}} · {{z.thumbnail.colours}}<div class="hint">{{z.thumbnail.why_it_gets_clicks}}</div></div>
       <div class="st-step"><b>🔎 SEO</b>{{z.seo.main_keyword}}<div class="hint">{{z.seo.tags_strategy}} {{z.seo.description_strategy}}</div></div>
     </div>
-    {% if z.what_we_can_do_better %}<div style="margin-top:12px"><b>Hum behtar kya kar sakte hain</b><ul>{% for x in z.what_we_can_do_better %}<li>{{x}}</li>{% endfor %}</ul></div>{% endif %}
-    {% if z.our_video %}<div class="st-step" style="border-color:var(--ok)"><b>✅ Hamari video ka idea</b>{{z.our_video.title}}<div class="hint">Hook: "{{z.our_video.hook}}" · Thumbnail: {{z.our_video.thumbnail_text}} · {{z.our_video.angle}}</div>
+    {% if z.what_we_can_do_better %}<div style="margin-top:12px"><b>What we can do better</b><ul>{% for x in z.what_we_can_do_better %}<li>{{x}}</li>{% endfor %}</ul></div>{% endif %}
+    {% if z.our_video %}<div class="st-step" style="border-color:var(--ok)"><b>✅ Our video idea</b>{{z.our_video.title}}<div class="hint">Hook: "{{z.our_video.hook}}" · Thumbnail: {{z.our_video.thumbnail_text}} · {{z.our_video.angle}}</div>
       <div class="row" style="gap:8px;margin-top:8px">
-        <form method="post" action="/queue/add"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="topic" value="{{z.our_video.title}}"><input type="hidden" name="hook" value="{{z.our_video.hook}}"><input type="hidden" name="anchor" value="rivals"><button class="ghost sm" type="submit">➕ Agli video ki line</button></form>
-        <form method="post" action="/studio/competitor-make"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="video_id" value="{{z.video_id}}"><input type="hidden" name="kind" value="short"><button class="green sm" type="submit">Short banao</button></form>
-        <form method="post" action="/studio/competitor-make"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="video_id" value="{{z.video_id}}"><input type="hidden" name="kind" value="long"><button class="ghost sm" type="submit">Long banao</button></form>
+        <form method="post" action="/queue/add"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="topic" value="{{z.our_video.title}}"><input type="hidden" name="hook" value="{{z.our_video.hook}}"><input type="hidden" name="anchor" value="rivals"><button class="ghost sm" type="submit">➕ Add to next videos line</button></form>
+        <form method="post" action="/studio/competitor-make"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="video_id" value="{{z.video_id}}"><input type="hidden" name="kind" value="short"><button class="green sm" type="submit">Make Short</button></form>
+        <form method="post" action="/studio/competitor-make"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="video_id" value="{{z.video_id}}"><input type="hidden" name="kind" value="long"><button class="ghost sm" type="submit">Make Long</button></form>
       </div></div>{% endif %}
   </div>{% endif %}
 
-  <h3 style="margin:6px 0 10px">🔥 Garam topics (pichle 30 din)</h3>
+  <h3 style="margin:6px 0 10px">🔥 Hot topics (last 30 days)</h3>
   <div class="st-grid">{% for v in comp.videos[:30] %}
     <div class="st-card">
       <a href="https://www.youtube.com/watch?v={{v.video_id}}" target="_blank"><img src="{{v.thumb}}" style="width:100%;border-radius:8px" loading="lazy"></a>
       <div style="font-size:13.5px;margin-top:6px"><b>{{v.title}}</b></div>
       <div class="muted" style="font-size:12px">{{v.competitor_name}} · {{v.views_text}} views · {{v.age}}</div>
       <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">
-        <span class="st-badge {{ 'good' if (v.ratio or 0) >= 3 else '' }}">{{v.ratio}}x aam se</span>
-        <span class="st-badge {{ 'better' if v.state == 'made' else ('measuring' if v.state == 'making' else '') }}">{{ {'made':'✅ hamari bani','making':'⏳ ban rahi','next':'➡ agli baari','skip':'kam garam'}.get(v.state, v.state) }}</span>
+        <span class="st-badge {{ 'good' if (v.ratio or 0) >= 3 else '' }}">{{v.ratio}}x usual</span>
+        <span class="st-badge {{ 'better' if v.state == 'made' else ('measuring' if v.state == 'making' else '') }}">{{ {'made':'✅ ours made','making':'⏳ being made','next':'➡ next up','skip':'not hot enough'}.get(v.state, v.state) }}</span>
       </div>
-      {% if v.our_title %}<div class="hint" style="font-size:12px">Hamari: {{v.our_title[:60]}}</div>{% endif %}
+      {% if v.our_title %}<div class="hint" style="font-size:12px">Ours: {{v.our_title[:60]}}</div>{% endif %}
       <div class="row" style="gap:6px;margin-top:8px">
         <form method="post" action="/studio/competitor-analyse"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="video_id" value="{{v.video_id}}"><button class="ghost sm" type="submit">🔍 Analyse</button></form>
-        <form method="post" action="/queue/add" title="Agli video isi subject par (GitHub)"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="source" value="competitor"><input type="hidden" name="title" value="{{v.title}}"><input type="hidden" name="from_title" value="{{v.title}}"><input type="hidden" name="ratio" value="{{v.ratio}}"><input type="hidden" name="kind" value="{{ 'short' if v.short else 'long' }}"><input type="hidden" name="anchor" value="rivals"><button class="green sm" type="submit">➕ Line</button></form>
-        {% if v.state == 'next' %}<span class="hint" style="font-size:12px">🤖 Roz ka run khud banayega</span>
-        <form method="post" action="/studio/competitor-make" title="Intezar nahi karna? Abhi PC par banao"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="video_id" value="{{v.video_id}}"><input type="hidden" name="kind" value="{{ 'short' if v.short else 'long' }}"><button class="ghost sm" type="submit" style="font-size:11px;padding:3px 8px">abhi</button></form>{% endif %}
+        <form method="post" action="/queue/add" title="Next video on this subject (GitHub)"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="source" value="competitor"><input type="hidden" name="title" value="{{v.title}}"><input type="hidden" name="from_title" value="{{v.title}}"><input type="hidden" name="ratio" value="{{v.ratio}}"><input type="hidden" name="kind" value="{{ 'short' if v.short else 'long' }}"><input type="hidden" name="anchor" value="rivals"><button class="green sm" type="submit">➕ Line</button></form>
+        {% if v.state == 'next' %}<span class="hint" style="font-size:12px">🤖 The daily run will make it</span>
+        <form method="post" action="/studio/competitor-make" title="No need to wait: make it on this PC now"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="video_id" value="{{v.video_id}}"><input type="hidden" name="kind" value="{{ 'short' if v.short else 'long' }}"><button class="ghost sm" type="submit" style="font-size:11px;padding:3px 8px">now</button></form>{% endif %}
       </div>
-    </div>{% else %}<div class="muted">Upar competitors daalein aur "Save &amp; read" dabayein.</div>{% endfor %}</div>
+    </div>{% else %}<div class="muted">Add competitors above and click "Save &amp; read".</div>{% endfor %}</div>
 
   {% if studio.hooks %}{% set h = studio.hooks.result %}
-  <details class="card st-more" style="margin-top:14px"><summary><b>Patterns: un ki videos kyun chalti hain</b> ({{studio.hooks.created_at[:10]}})</summary>
+  <details class="card st-more" style="margin-top:14px"><summary><b>Patterns: why their videos work</b> ({{studio.hooks.created_at[:10]}})</summary>
     <p>{{h.summary}}</p>
     {% for p in h.hook_patterns or [] %}<div class="st-row" style="display:block"><b>{{p.pattern}}</b><div class="hint">{{p.why_it_works}}</div></div>{% endfor %}
-    {% if h.gaps %}<b>Khaali jagah (hamara mauqa)</b><ul>{% for g in h.gaps %}<li>{{g.topic}}</li>{% endfor %}</ul>{% endif %}
+    {% if h.gaps %}<b>Gaps (our chance)</b><ul>{% for g in h.gaps %}<li>{{g.topic}}</li>{% endfor %}</ul>{% endif %}
     {% for o in h.our_hooks or [] %}
     <form method="post" action="/queue/add" class="st-row"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="topic" value="{{o.title}}"><input type="hidden" name="hook" value="{{o.hook}}"><input type="hidden" name="anchor" value="rivals">
       <div style="flex:1"><b>{{o.title}}</b><div class="muted">"{{o.hook}}"</div></div><button class="ghost sm" type="submit">➕ Line</button></form>{% endfor %}
@@ -4431,44 +4428,44 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
   </section>
 
   <section class="dash-section" id="section-guardian">
-  <div class="section-head"><h2>🛡 Channel Guardian</h2><div class="muted">Har ~2 ghante har channel par nazar: chhote masle khud theek, bade faisle aap se</div></div>
+  <div class="section-head"><h2>🛡 Channel Guardian</h2><div class="muted">Watches every channel every ~2 hours: fixes small problems itself, asks you about big decisions</div></div>
   {% macro g_block(rows, acts, where) %}
     {% set waiting = acts|selectattr('status', 'equalto', 'pending')|list %}
-    {% if waiting %}<div class="card" style="margin-bottom:12px;border-color:var(--warn)"><b>🙋 Aap ka faisla chahiye ({{waiting|length}})</b>
+    {% if waiting %}<div class="card" style="margin-bottom:12px;border-color:var(--warn)"><b>🙋 Your decision needed ({{waiting|length}})</b>
       {% for a in waiting %}<div class="st-row"><div style="flex:1;white-space:pre-line">{{a.channel}} · {{a.summary}}</div>
         {% if where == 'local' %}<form method="post" action="/guardian/decide" class="row" style="gap:6px"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="id" value="{{a.id}}">
           <button class="green sm" name="decision" value="approve">Approve</button><button class="ghost sm" name="decision" value="reject">Reject</button></form>
-        {% else %}<span class="hint">Telegram par Approve / Reject</span>{% endif %}</div>{% endfor %}</div>{% endif %}
+        {% else %}<span class="hint">Approve / Reject on Telegram</span>{% endif %}</div>{% endfor %}</div>{% endif %}
     {% set open = rows|selectattr('status', 'equalto', 'open')|list %}
     <div class="card" style="margin-bottom:12px">
       {% for f in open %}<div class="st-row">
-        <span class="st-badge {{ 'frame' if f.severity == 'critical' else ('shelf_frame' if f.severity == 'warn' else '') }}">{{ {'critical':'🔴 critical','warn':'🟠 dhyan','info':'ℹ️ khabar'}.get(f.severity, f.severity) }}</span>
+        <span class="st-badge {{ 'frame' if f.severity == 'critical' else ('shelf_frame' if f.severity == 'warn' else '') }}">{{ {'critical':'🔴 critical','warn':'🟠 attention','info':'ℹ️ info'}.get(f.severity, f.severity) }}</span>
         <div style="flex:1;min-width:0"><b>{{f.channel}} · {{f.title}}</b>{% if f.detail %}<div class="muted" style="font-size:12px">{{f.detail[:200]}}</div>{% endif %}
           {% if f.done %}<div style="font-size:12px;color:var(--ok)">✔ {{f.done[:160]}}</div>{% endif %}</div>
         <span class="muted" style="font-size:12px">{{f.last_seen[:16].replace('T',' ')}}</span></div>
-      {% else %}<div class="muted">✅ Sab theek. Koi khula masla nahi.</div>{% endfor %}
+      {% else %}<div class="muted">✅ All fine. No open problems.</div>{% endfor %}
       {% set closed = rows|selectattr('status', 'equalto', 'resolved')|list %}
-      {% if closed %}<details class="st-more"><summary>Hal ho chuke ({{closed|length}})</summary>{% for f in closed %}<div class="muted" style="font-size:12px;padding:3px 0">✓ {{f.channel}} · {{f.title[:90]}}</div>{% endfor %}</details>{% endif %}
+      {% if closed %}<details class="st-more"><summary>Resolved ({{closed|length}})</summary>{% for f in closed %}<div class="muted" style="font-size:12px;padding:3px 0">✓ {{f.channel}} · {{f.title[:90]}}</div>{% endfor %}</details>{% endif %}
     </div>
   {% endmacro %}
   <div class="card" style="margin-bottom:14px">
     <div class="row" style="justify-content:space-between;gap:12px">
-      <div class="hint" style="max-width:900px">Dekhta hai: bot ki sehat (runs, login, quota), ruki ya phansi videos, thumbnails, Analytics (views girna ya achanak badhna), naye comments, aur competitors ke hit. <b>Khud karta hai:</b> phansi upload dobara, saved thumbnail wapas, chalti video par follow-up topic. <b>Aap se poochta hai:</b> comment ka jawab, spam chhupana, uploads rokna. Roz shaam 8 baje Telegram par report.</div>
+      <div class="hint" style="max-width:900px">Watches: bot health (runs, login, quota), stopped or stuck videos, thumbnails, Analytics (views dropping or suddenly rising), new comments, and competitor hits. <b>Does by itself:</b> retries stuck uploads, puts saved thumbnails back, adds a follow-up topic for a video that is doing well. <b>Asks you:</b> replying to comments, hiding spam, pausing uploads. Daily report on Telegram at 8 pm.</div>
       <div class="row" style="gap:8px">
-        <form method="post" action="/qa/refresh-github"><input type="hidden" name="channel" value="{{ch.id}}"><button class="ghost sm" type="submit">GitHub ka haal load karo</button></form>
-        <form method="post" action="/guardian/run"><input type="hidden" name="channel" value="{{ch.id}}"><button class="green sm" type="submit">Abhi check karo</button></form>
+        <form method="post" action="/qa/refresh-github"><input type="hidden" name="channel" value="{{ch.id}}"><button class="ghost sm" type="submit">Load GitHub status</button></form>
+        <form method="post" action="/guardian/run"><input type="hidden" name="channel" value="{{ch.id}}"><button class="green sm" type="submit">Check now</button></form>
       </div>
     </div>
   </div>
-  <h3>☁️ GitHub runs (roz ka asal kaam)</h3>
+  <h3>☁️ GitHub runs (the real daily work)</h3>
   {{ g_block(guardian.gh_findings, guardian.gh_actions, 'github') }}
-  <h3>💻 Is PC par</h3>
+  <h3>💻 On this PC</h3>
   {{ g_block(guardian.local_findings, guardian.local_actions, 'local') }}
   </section>
 
   <section class="dash-section" id="section-videoqa">
-  <div class="section-head"><h2>Video QA</h2><div class="muted">Har video publish se pehle check hoti hai: script, facts, footage, render, subtitles, description</div></div>
-  <div class="hint" style="margin-bottom:12px"><b>pass</b>: upload ho sakti hai. <b>review</b>: koi tareekhi daawa ya check pakka nahi; aap Approve karein to upload hogi. <b>blocked</b>: critical ghalti; ye kabhi upload nahi hogi, dobara banani hogi.</div>
+  <div class="section-head"><h2>Video QA</h2><div class="muted">Every video is checked before publishing: script, facts, footage, render, subtitles, description</div></div>
+  <div class="hint" style="margin-bottom:12px"><b>pass</b>: can be uploaded. <b>review</b>: a historical claim or check is not certain; it uploads once you Approve. <b>blocked</b>: critical error; it will never upload and must be made again.</div>
   {% macro qa_list(rows, where) %}
     {% for r in rows %}{% set c = r.report.counts or {} %}
     <details class="card" style="margin-bottom:10px;padding:12px">
@@ -4480,8 +4477,8 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
       {% if r.verdict == 'review' and not r.decision %}
       <form method="post" action="/qa/decide" class="row" style="margin:10px 0;gap:8px">
         <input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="where" value="{{where}}"><input type="hidden" name="qa_id" value="{{r.id}}">
-        <input name="note" placeholder="Note (kya check kiya)" style="flex:1;min-width:200px">
-        <button class="green sm" name="decision" value="approve" type="submit" onclick="return confirm('Maine claims source se check kar liye hain. Approve?')">Approve</button>
+        <input name="note" placeholder="Note (what you checked)" style="flex:1;min-width:200px">
+        <button class="green sm" name="decision" value="approve" type="submit" onclick="return confirm('I have checked the claims against the sources. Approve?')">Approve</button>
         <button class="ghost sm" name="decision" value="reject" type="submit">Reject</button>
       </form>{% endif %}
       {% if r.note %}<div class="hint">Decision note: {{r.note}} ({{r.decided_by}})</div>{% endif %}
@@ -4507,14 +4504,14 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
         </table></details>{% endif %}
       <div class="muted" style="margin-top:6px">Checks run: {{(r.report.checks_run or [])|join(', ')}}</div>
     </details>
-    {% else %}<div class="muted">Abhi koi report nahi.</div>{% endfor %}
+    {% else %}<div class="muted">No reports yet.</div>{% endfor %}
   {% endmacro %}
 
   <h2>GitHub daily runs</h2>
   <div class="card" style="margin-bottom:14px">
     <form method="post" action="/qa/refresh-github" class="row" style="justify-content:space-between">
       <input type="hidden" name="channel" value="{{ch.id}}">
-      <div class="muted">{{qa.repo}} · {% if qa.github_fetched %}loaded {{qa.github_fetched}}{% else %}not loaded yet{% endif %}. Approve/Reject yahan se GitHub ka "Video QA review" run chalata hai.</div>
+      <div class="muted">{{qa.repo}} · {% if qa.github_fetched %}loaded {{qa.github_fetched}}{% else %}not loaded yet{% endif %}. Approve/Reject here starts the GitHub "Video QA review" run.</div>
       <button class="ghost sm" type="submit">Load GitHub reports</button>
     </form>
   </div>
@@ -4524,11 +4521,11 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
   {{ qa_list(qa.local, 'local') }}
   </section>
   <section class="dash-section" id="section-botapi">
-  <div class="section-head"><h2>Bot API</h2><div class="muted">Doosre bots is bot ko chala sakein, aur ye bot doosre bots se baat kare</div></div>
+  <div class="section-head"><h2>Bot API</h2><div class="muted">Let other bots control this bot, and let this bot talk to other bots</div></div>
 
   <h2>🔑 This bot's API</h2>
   <div class="card">
-    <div class="hint">Doosre bot (jaise aapka SEO bot) ko ye address aur ek key dein. Key har request mein <code>Authorization: Bearer &lt;key&gt;</code> header mein jati hai.</div>
+    <div class="hint">Give the other bot (like your SEO bot) this address and a key. The key goes in the <code>Authorization: Bearer &lt;key&gt;</code> header of every request.</div>
     <script>
     async function copyKey(keyId, btn){
       const body=new URLSearchParams({key_id:keyId});
@@ -4554,13 +4551,13 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
         <input id="new-api-key" value="{{bot_api.new_key.key}}" readonly style="flex:1;min-width:260px;font-family:monospace" onclick="this.select()">
         <button class="green sm" type="button" onclick="copyText('new-api-key', this)">Copy key</button>
       </div>
-      <div class="hint" style="color:var(--warn)">Abhi copy kar ke doosre bot mein save karein. Ye key dobara kabhi nahi dikhegi; kho jaye to Revoke kar ke nayi banayein.</div>
+      <div class="hint" style="color:var(--warn)">Copy it now and save it in the other bot. This key will never be shown again; if you lose it, Revoke it and create a new one.</div>
     </div>
     {% endif %}
-    <div class="hint" style="margin-bottom:10px"><b>read</b>: channels, accounts, videos, topics dekhna. <b>write</b>: naye topics dena, video banwana, video ka title/description/tags (SEO) badalna. Poori list: <a href="/api/v1" target="_blank">/api/v1</a> aur docs/BOT_API.md.</div>
+    <div class="hint" style="margin-bottom:10px"><b>read</b>: view channels, accounts, videos, topics. <b>write</b>: add new topics, make videos, change a video's title/description/tags (SEO). Full list: <a href="/api/v1" target="_blank">/api/v1</a> and docs/BOT_API.md.</div>
     <form method="post" action="/bot-api/key-create" class="row">
       <input type="hidden" name="channel" value="{{ch.id}}">
-      <input name="name" placeholder="Key ka naam, e.g. seo-bot" required style="flex:1;min-width:200px">
+      <input name="name" placeholder="Key name, e.g. seo-bot" required style="flex:1;min-width:200px">
       <label class="row" style="gap:4px"><input type="checkbox" name="scopes" value="read" checked> read</label>
       <label class="row" style="gap:4px"><input type="checkbox" name="scopes" value="write"> write</label>
       <button class="green sm" type="submit">Create API key</button>
@@ -4579,7 +4576,7 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
           <code>{{k.hint}}</code>
           {% if k.revoked %}<span class="chip">revoked</span>
           {% elif k.copyable %}<button class="green sm" type="button" onclick="copyKey('{{k.id}}', this)">Copy</button>
-          {% else %}<button class="ghost sm" type="button" onclick="alert('Ye key copy wala feature aane se pehle bani thi, is liye iski poori key save nahi hai. Delete kar ke nayi key banayein, us par Copy chalega.')">Copy</button>{% endif %}
+          {% else %}<button class="ghost sm" type="button" onclick="alert('This key was made before the copy feature existed, so its full key is not saved. Delete it and create a new key; Copy will work on that one.')">Copy</button>{% endif %}
         </div>
         <div class="row" style="gap:14px;margin-top:8px;align-items:center;flex-wrap:wrap">
           <span class="chip">{{k.scopes|join(' + ')}}</span>
@@ -4605,12 +4602,12 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
 
   <h2>🔗 Connected bots</h2>
   <div class="card">
-    <div class="hint">Doosre bot ka address aur us ki di hui key yahan add karein. Code se us bot ko <code>bot_api.call("naam", "GET", "/api/v1/status")</code> se call kar sakte hain.</div>
+    <div class="hint">Add the other bot's address and the key it gave you here. From code you can call that bot with <code>bot_api.call("name", "GET", "/api/v1/status")</code>.</div>
     <form method="post" action="/bot-api/bot-add" class="row" style="margin-top:10px">
       <input type="hidden" name="channel" value="{{ch.id}}">
-      <input name="name" placeholder="Naam, e.g. seo-bot" required style="width:150px">
+      <input name="name" placeholder="Name, e.g. seo-bot" required style="width:150px">
       <input name="base_url" placeholder="http://127.0.0.1:8100" required style="flex:1;min-width:200px">
-      <input type="password" name="api_key" placeholder="Us bot ki API key" required style="flex:1;min-width:200px">
+      <input type="password" name="api_key" placeholder="That bot's API key" required style="flex:1;min-width:200px">
       <button class="green sm" type="submit">Add &amp; test</button>
     </form>
     {% for b in bot_api.bot_list %}
@@ -4623,7 +4620,7 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
         <form method="post" action="/bot-api/bot-remove" onsubmit="return confirm('Remove {{b.name}}?')"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="name" value="{{b.name}}"><button class="ghost sm" type="submit">Remove</button></form>
       </div>
     </div>
-    {% else %}<div class="muted" style="margin-top:10px">Abhi koi bot connected nahi.</div>{% endfor %}
+    {% else %}<div class="muted" style="margin-top:10px">No bots connected yet.</div>{% endfor %}
   </div>
   </section>
   <section class="dash-section" id="section-library">

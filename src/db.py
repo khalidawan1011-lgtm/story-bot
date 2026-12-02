@@ -486,6 +486,23 @@ def reserve_publish_slot(
             ).fetchall()
             if value
         ]
+        # Every OTHER channel's releases too: two channels never go live within
+        # 45 minutes of each other (the owner's rule: one channel at a time).
+        others = [
+            _as_utc(str(value))
+            for (value,) in conn.execute(
+                """
+                SELECT publish_at FROM (
+                    SELECT publish_at FROM videos
+                     WHERE publish_at IS NOT NULL AND channel != ?
+                    UNION ALL
+                    SELECT publish_at FROM publish_slots WHERE channel != ?
+                ) WHERE publish_at >= ?
+                """,
+                (channel, channel, (now - timedelta(hours=1)).isoformat()),
+            ).fetchall()
+            if value
+        ]
         if fixed_times and fixed_tz is not None:
             # The channel's own daily release times (schedule.RELEASE_TIMES):
             # the first one at least 45 minutes ahead that no other video of
@@ -502,6 +519,8 @@ def reserve_publish_slot(
                     if moment < soonest:
                         continue
                     if any(abs((moment - slot).total_seconds()) < 30 * 60 for slot in taken):
+                        continue
+                    if any(abs((moment - slot).total_seconds()) < 45 * 60 for slot in others):
                         continue
                     candidate = moment
                     break

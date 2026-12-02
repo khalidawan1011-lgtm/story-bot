@@ -567,11 +567,11 @@ def _health_conn() -> sqlite3.Connection:
 
 PROBLEMS = {"frame", "shelf_frame", "wrong"}
 HEALTH_LABELS = {
-    "ok": "✅ Sahi thumbnail",
-    "frame": "❌ YouTube ka frame (thumbnail nahi laga)",
-    "shelf_frame": "⚠️ Shorts list mein frame dikh raha",
-    "wrong": "❌ Bot ka card nahi, koi aur tasveer",
-    "waiting": "⏳ Abhi public nahi",
+    "ok": "✅ Correct thumbnail",
+    "frame": "❌ YouTube frame (thumbnail not set)",
+    "shelf_frame": "⚠️ Shorts list shows a frame",
+    "wrong": "❌ Not the bot's card, a different picture",
+    "waiting": "⏳ Not public yet",
 }
 
 

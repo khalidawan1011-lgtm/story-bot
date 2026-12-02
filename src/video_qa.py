@@ -249,7 +249,13 @@ def _source_article(channel, lesson):
 
     title = unquote(url.rsplit("/", 1)[-1]).replace("_", " ")
     try:
-        return fetch_article(title, long_form=True)
+        try:
+            return fetch_article(title, long_form=True)
+        except RuntimeError as exc:
+            # A Short's source only has to be long enough for a Short.
+            if "too short" not in str(exc):
+                raise
+            return fetch_article(title, long_form=False)
     except Exception as exc:
         print(f"[qa] source article unavailable: {exc}")
         return "unavailable"

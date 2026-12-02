@@ -44,9 +44,31 @@ RELEASE_TIMES = {
 }
 _DEFAULT_RELEASE = (("12:00", "18:00"), ("15:00",))
 
+# The owner's rule (3 Dec 2026): one channel live at a time, never two together,
+# at the hours US viewers watch longest (morning commute, lunch, after work and
+# the evening peak). One daily timetable across all channels, at least an hour
+# between any two releases; a channel's own releases 1.5+ hours apart. TikTok
+# and Facebook go live at the same moment as YouTube.
+#   07:00 Pondermals      08:30 Chronovanta    10:00 Atlas Novera   11:30 Pastveil
+#   12:30 Pondermals      13:30 Chronovanta    15:00 Chronovanta long (Mon/Wed/Fri)
+#   16:00 Atlas Novera    17:00 Pastveil long (Mon/Wed/Fri)        18:00 Pondermals
+#   19:00 Pastveil        20:00 Chronovanta    21:00 Pondermals long (Wed/Sat)
+# A new channel without a row here falls back to its genre's times; the slot
+# reservation (db.reserve_publish_slot) still keeps it 45 minutes from the others.
+RELEASE_BY_CHANNEL = {
+    #                      Shorts                          long
+    "pondermals":         (("07:00", "12:30", "18:00"), ("21:00",)),
+    "chronovanta":        (("08:30", "13:30", "20:00"), ("15:00",)),
+    "atlas_novera":       (("10:00", "16:00"), ("22:00",)),
+    "pastveil_mysteries": (("11:30", "19:00"), ("17:00",)),
+}
+
 
 def release_times(channel_id: str, content_type: str = "short") -> tuple[str, ...]:
     """This channel's daily "HH:MM" (US Eastern) release times for one kind of video."""
+    if channel_id in RELEASE_BY_CHANNEL:
+        shorts, longs = RELEASE_BY_CHANNEL[channel_id]
+        return longs if content_type == "long" else shorts
     try:
         from .channels import get_channel
 

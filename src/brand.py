@@ -27,6 +27,7 @@ STYLE_NAMES = {
     "money": "Personal finance",
     "mystery": "Historical mystery (documentary poster)",
     "doodle": "Doodle cartoon question (animal curiosities)",
+    "map": "History map (satellite map, headline, year stamp)",
 }
 
 
@@ -175,6 +176,16 @@ def make_samples(channel) -> list[str]:
     folder.mkdir(exist_ok=True)
     notes = []
     titles = STYLE_SAMPLE_TITLES.get(str(getattr(channel, "thumbnail_style", "") or ""), SAMPLE_TITLES)
+    if str(getattr(channel, "thumbnail_style", "") or "") == "map":
+        # Map cards are drawn on a frame of a map video (map_thumbnail.py).
+        from .map_thumbnail import compose
+
+        frame = settings.root / "data" / "map_reference" / "sample_frame.jpg"
+        for kind in ("long", "short"):
+            path = compose("Why Portugal Never Became Part of Spain (1640)", frame,
+                           folder / f"{kind}.jpg", vertical=kind == "short", channel_id=channel.id)
+            notes.append(f"{kind}: map sample -> {check_thumbnail(path).summary}")
+        return notes
     for kind, title in titles.items():
         lesson = Lesson(topic_key=f"sample_{kind}", title=title, category=str(channel.genre).title(),
                         intro="", outro="", scenes=[Scene(label=title[:30], line=title, image="")])

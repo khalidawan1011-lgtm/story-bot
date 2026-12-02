@@ -250,7 +250,15 @@ def _our_titles(channel) -> list[str]:
 
 
 def next_idea(channel, kind: str = "short") -> dict | None:
-    """The best unused competitor topic for our next video, reserved for it; None if there is none."""
+    """The best unused competitor topic for our next video, reserved for it; None if there is none.
+
+    The owner's line of next videos (topic_queue, from the dashboard) comes first."""
+    from . import topic_queue
+
+    queued = topic_queue.take(channel, kind)
+    if queued:
+        print(f"[topic-queue] {channel.id}: next {kind} from the line: {queued['title'][:70]}")
+        return topic_queue.as_idea(queued)
     if not getattr(channel, "competitors", ()):
         return None
     try:
@@ -283,7 +291,12 @@ def next_idea(channel, kind: str = "short") -> dict | None:
         conn.close()
 
 
-def mark_written(channel_id: str, video_id: str, our_title: str) -> None:
+def mark_written(channel_id: str, video_id: str, our_title: str, kind: str = "") -> None:
+    if video_id.startswith("queue:"):
+        from . import topic_queue
+
+        topic_queue.record_used(video_id.split(":", 1)[1], channel_id, kind, our_title)
+        return
     conn = _conn()
     try:
         conn.execute("UPDATE competitor_videos SET our_title = ? WHERE channel = ? AND video_id = ?",
@@ -295,6 +308,10 @@ def mark_written(channel_id: str, video_id: str, our_title: str) -> None:
 
 def inspiration_brief(idea: dict) -> str:
     """The instruction added to the script prompt. Their title is the only thing passed on."""
+    if idea.get("queue"):
+        from .topic_queue import brief
+
+        return brief(idea["queue"])
     return (
         "\nTOPIC INSPIRATION (subject only, never copy): another channel in this niche has a video "
         f"titled \"{idea['title']}\" that is getting {idea['ratio']:.1f}x its usual views, so viewers "

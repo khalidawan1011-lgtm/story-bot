@@ -74,7 +74,7 @@ jobs:
             git archive origin/bot-state | tar -x -C .
             # Settings kept in the repository, not run state: the copy saved
             # in bot-state is older and must not replace the committed one.
-            git checkout HEAD -- data/verified_subjects.json data/studio_manual.json
+            git checkout HEAD -- data/verified_subjects.json data/studio_manual.json data/topic_queue.json 2>/dev/null || git checkout HEAD -- data/verified_subjects.json data/studio_manual.json
             echo "State restored from the bot-state branch:"
             ls -la bot.sqlite3 2>/dev/null || echo "  (no database yet)"
           else

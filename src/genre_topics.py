@@ -404,7 +404,7 @@ def _generate_one(channel: Channel, avoid_titles: list[str], scenes: int = SHORT
     for _try in range(_FRESH_TRIES):
         raw = _script_json(prompt + already_exist_note(clashes) + own_title_note)
         clash = title_clash(channel, str(raw.get("title") or ""), avoid_titles)
-        if not clash and inspiration:
+        if not clash and inspiration and not inspiration.get("own"):
             from .competitors import too_similar
 
             if too_similar(str(raw.get("title") or ""), inspiration["title"]):
@@ -433,7 +433,7 @@ def _generate_one(channel: Channel, avoid_titles: list[str], scenes: int = SHORT
     if inspiration:
         from .competitors import mark_written
 
-        mark_written(channel.id, inspiration["video_id"], title)
+        mark_written(channel.id, inspiration["video_id"], title, "short")
     lesson_scenes = []
     for i, sc in enumerate(raw.get("scenes", []), start=1):
         lesson_scenes.append({

@@ -44,7 +44,7 @@ jobs:
           set -e
           git fetch --depth=1 origin bot-state
           git archive origin/bot-state | tar -x -C .
-          git checkout HEAD -- data/verified_subjects.json data/studio_manual.json
+          git checkout HEAD -- data/verified_subjects.json data/studio_manual.json data/topic_queue.json 2>/dev/null || git checkout HEAD -- data/verified_subjects.json data/studio_manual.json
 
       - name: Set up Python
         uses: actions/setup-python@v5

@@ -4193,7 +4193,7 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
       <div class="st-step"><b>{{loop.index}}. {{p.issue}}</b><div>{{p.fix}}</div></div>{% endfor %}</div>
     {% endif %}
     {% if a.topics %}
-    <div style="margin-top:14px"><b>Agle topics</b> <span class="hint">🤖 autopilot roz in mein se ek khud topic list mein daalta hai; audit bhi har hafte khud chalta hai</span></div>
+    <div style="margin-top:14px"><b>Agle topics</b> <span class="hint">🤖 SEO Expert roz in mein se ek khud "Agli videos ki line" mein daalta hai (Competitors tab); audit har hafte khud. Aap bhi button se daal sakte hain.</span></div>
     <div class="st-steps">{% for t in a.topics[:6] %}
       <form method="post" action="/queue/add" class="st-step">
         <input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="source" value="seo"><input type="hidden" name="topic" value="{{t.title}}"><input type="hidden" name="hook" value="{{t.hook}}"><input type="hidden" name="anchor" value="seo">
@@ -4369,10 +4369,10 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
     <div class="st-row">
       <span class="st-badge {{ 'better' if q.state == 'used' else 'measuring' }}">{{ '✅ bani' if q.state == 'used' else '⏳ ' ~ loop.index ~ ' number' }}</span>
       <div style="flex:1;min-width:0"><b>{{q.title}}</b>
-        <div class="muted" style="font-size:12px">{{ {'owner':'👤 aap ne','seo':'🔎 SEO Expert','competitor':'🔥 competitor ka garam topic'}.get(q.source, q.source) }}{% if q.ratio %} · {{q.ratio}}x{% endif %} · {{ {'any':'Short/Long','short':'Short','long':'Long'}.get(q.kind, q.kind) }} · {{q.added_at[:10]}}{% if q.hook %} · hook: "{{q.hook[:80]}}"{% endif %}</div>
+        <div class="muted" style="font-size:12px">{{ '🤖 SEO Expert ne khud chuna' if q.auto else {'owner':'👤 aap ne','seo':'🔎 SEO Expert (aap ne daala)','competitor':'🔥 competitor ka garam topic'}.get(q.source, q.source) }}{% if q.ratio %} · {{q.ratio}}x{% endif %} · {{ {'any':'Short/Long','short':'Short','long':'Long'}.get(q.kind, q.kind) }} · {{q.added_at[:10]}}{% if q.hook %} · hook: "{{q.hook[:80]}}"{% endif %}</div>
         {% if q.state == 'used' %}<div style="font-size:12px;color:var(--ok)">{{q.used_at[:16].replace('T',' ')}} · {{q.our_title or 'video bani'}}</div>{% endif %}</div>
       {% if q.state != 'used' %}<div class="row" style="gap:6px">
-        <form method="post" action="/queue/up"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="id" value="{{q.id}}"><button class="ghost sm" type="submit" title="Upar karo">↑</button></form>
+        {% if not q.auto %}<form method="post" action="/queue/up"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="id" value="{{q.id}}"><button class="ghost sm" type="submit" title="Upar karo">↑</button></form>{% endif %}
         <form method="post" action="/queue/remove"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="id" value="{{q.id}}"><button class="ghost sm" type="submit" title="Hatao">✕</button></form></div>{% endif %}
     </div>{% else %}<div class="muted" style="margin-top:8px">Line khaali hai. Khaali ho to bot khud competitors ke garam topic ya apni list se banata hai.</div>{% endfor %}
     {% if not queue.from_github %}<div class="hint" style="margin-top:6px">GitHub ka haal load ho raha hai; "bani" wali halat thodi der mein dikhegi.</div>{% endif %}

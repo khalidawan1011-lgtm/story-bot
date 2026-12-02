@@ -29,18 +29,63 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def load() -> list[dict]:
+def _file() -> dict:
     try:
-        data = json.loads(QUEUE_FILE.read_text(encoding="utf-8"))
+        return json.loads(QUEUE_FILE.read_text(encoding="utf-8"))
     except Exception:
-        return []
-    return [item for item in data.get("items", []) if isinstance(item, dict) and item.get("id")]
+        return {}
 
 
-def _dump(items: list[dict]) -> str:
+def load(db_path=None) -> list[dict]:
+    """The owner's topics (main branch file) first, then the SEO Expert's own
+    picks (topic_queue_auto in the bot's database, written by the GitHub runs).
+    A pick the owner took out is listed under "skip" in the file."""
+    data = _file()
+    skip = set(data.get("skip", []))
+    items = [i for i in data.get("items", []) if isinstance(i, dict) and i.get("id")]
+    try:
+        conn = _conn(db_path)
+        try:
+            items += [dict(r) | {"auto": True} for r in conn.execute("SELECT * FROM topic_queue_auto ORDER BY added_at")]
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        pass
+    return [i for i in items if i["id"] not in skip]
+
+
+def add_auto(channel_id: str, title: str, hook: str = "", kind: str = "any", source: str = "seo",
+             from_title: str = "", ratio: float = 0) -> bool:
+    """The SEO Expert puts its own pick in the line (runs on GitHub; no git push needed)."""
+    title = " ".join(title.split())[:200]
+    if not title:
+        return False
+    conn = _conn()
+    try:
+        if conn.execute("SELECT 1 FROM topic_queue_auto WHERE channel = ? AND lower(title) = lower(?)",
+                        (channel_id, title)).fetchone():
+            return False
+        conn.execute("INSERT INTO topic_queue_auto (id, channel, title, hook, kind, source, from_title, ratio, added_at) "
+                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     ("a" + uuid.uuid4().hex[:9], channel_id, title, " ".join(hook.split())[:300],
+                      kind if kind in ("short", "long") else "any", source, from_title[:200],
+                      round(float(ratio or 0), 2), _now()))
+        conn.commit()
+        return True
+    finally:
+        conn.close()
+
+
+def waiting_count(channel_id: str, source: str | None = None) -> int:
+    done = used()
+    return sum(1 for i in load() if i.get("channel") == channel_id and i["id"] not in done
+               and (source is None or i.get("source") == source))
+
+
+def _dump(items: list[dict], skip: list[str] | None = None) -> str:
     return json.dumps({"_note": "Next videos, written by the dashboard. The daily GitHub run makes them "
                                 "in order; used ones are recorded in the bot's database.",
-                       "items": items}, indent=1, ensure_ascii=False) + "\n"
+                       "items": items, "skip": skip or []}, indent=1, ensure_ascii=False) + "\n"
 
 
 # ------------------------------------------------------------ used (state)
@@ -50,6 +95,9 @@ def _conn(db_path=None) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("""CREATE TABLE IF NOT EXISTS topic_queue_used (
         id TEXT PRIMARY KEY, channel TEXT, used_at TEXT, kind TEXT, our_title TEXT)""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS topic_queue_auto (
+        id TEXT PRIMARY KEY, channel TEXT, title TEXT, hook TEXT, kind TEXT, source TEXT,
+        from_title TEXT, ratio REAL, added_at TEXT)""")
     return conn
 
 
@@ -70,7 +118,7 @@ def view(channel_id: str, db_path=None) -> list[dict]:
     """The channel's line with each item's state (waiting / used and its title)."""
     done = used(db_path)
     rows = []
-    for item in load():
+    for item in load(db_path):
         if item.get("channel") != channel_id:
             continue
         row = dict(item)
@@ -145,9 +193,9 @@ def _gh(args: list[str], stdin: str | None = None) -> str:
     return out.stdout
 
 
-def _save_everywhere(items: list[dict], message: str) -> str:
+def _save_everywhere(items: list[dict], message: str, skip: list[str] | None = None) -> str:
     """Write the line here and on GitHub's main branch (where the runs read it)."""
-    text = _dump(items)
+    text = _dump(items, skip if skip is not None else _fresh_skip)
     QUEUE_FILE.parent.mkdir(parents=True, exist_ok=True)
     QUEUE_FILE.write_text(text, encoding="utf-8")
     repo = _repo()
@@ -166,14 +214,19 @@ def _save_everywhere(items: list[dict], message: str) -> str:
     return repo
 
 
+_fresh_skip: list[str] = []
+
+
 def _fresh_from_github() -> list[dict]:
     """GitHub's copy wins: another PC may have changed the line."""
+    global _fresh_skip
     try:
         raw = json.loads(_gh(["api", f"repos/{_repo()}/contents/{REPO_PATH}?ref=main"]))
         data = json.loads(base64.b64decode(raw["content"]).decode("utf-8"))
-        return [i for i in data.get("items", []) if isinstance(i, dict) and i.get("id")]
     except Exception:
-        return load()
+        data = _file()
+    _fresh_skip = list(data.get("skip", []))
+    return [i for i in data.get("items", []) if isinstance(i, dict) and i.get("id")]
 
 
 def add(channel_id: str, title: str, hook: str = "", kind: str = "any", source: str = "owner",
@@ -196,7 +249,10 @@ def remove(item_id: str) -> str:
     items = _fresh_from_github()
     keep = [i for i in items if i.get("id") != item_id]
     if len(keep) == len(items):
-        return "That topic is not in the line."
+        # One of the SEO Expert's own picks: it lives in GitHub's database, so the
+        # file tells the runs to skip it.
+        _save_everywhere(items, "SEO pick taken out of the line", skip=sorted(set(_fresh_skip) | {item_id}))
+        return "Topic taken out of the line."
     _save_everywhere(keep, "Topic taken out of the line")
     return "Topic taken out of the line."
 

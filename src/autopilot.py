@@ -166,7 +166,8 @@ def run_channel(channel) -> list[str]:
 
     if switch["seo"]:
         # The SEO Expert picks the topics too: a fresh audit once a week, and its
-        # best unused topic goes into the topic bank every day (no clicking).
+        # best unused topic goes into the line of next videos every day (no
+        # clicking); the next daily run makes it. At most 3 of its picks wait.
         try:
             audits = ai_studio.latest(channel.id, "seo_audit")
             stale = not audits or (datetime.now(timezone.utc) - datetime.fromisoformat(
@@ -175,15 +176,16 @@ def run_channel(channel) -> list[str]:
                 ai_studio.seo_audit(channel)
                 audits = ai_studio.latest(channel.id, "seo_audit")
                 notes.append(f"[autopilot] {channel.id}: weekly SEO audit done")
-            if audits and _done_today(channel.id, "topic") == 0:
+            from . import topic_queue
+
+            if audits and _done_today(channel.id, "topic") == 0 and topic_queue.waiting_count(channel.id, "seo") < 3:
                 used = {r["title"] for r in recent_log(channel.id, 500) if r["kind"] == "topic"}
                 topic = next((t for t in audits[0]["result"].get("topics") or [] if t.get("title") not in used), None)
                 if topic:
-                    from .genre_topics import generate_from_prompt
-
-                    key = generate_from_prompt(channel, f"{topic['title']}. Open with this hook: {topic.get('hook', '')}")
-                    _log(channel.id, "topic", key, topic["title"], f"SEO topic added to the bank: {key}")
-                    notes.append(f"[autopilot] {channel.id}: SEO topic added -> {topic['title']}")
+                    topic_queue.add_auto(channel.id, topic["title"], topic.get("hook", ""), source="seo")
+                    _log(channel.id, "topic", "", topic["title"],
+                         f"put in the line of next videos (hook: {topic.get('hook', '')[:120]})")
+                    notes.append(f"[autopilot] {channel.id}: SEO topic in the line -> {topic['title']}")
         except Exception as exc:
             notes.append(f"[autopilot] {channel.id}: SEO topics skipped: {str(exc)[:150]}")
 

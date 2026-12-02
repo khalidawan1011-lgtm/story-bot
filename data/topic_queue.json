@@ -1,4 +1,17 @@
 {
  "_note": "Next videos, written by the dashboard. The daily GitHub run makes them in order; used ones are recorded in the bot's database.",
- "items": []
+ "items": [
+  {
+   "id": "98cb3f23be",
+   "channel": "atlas_novera",
+   "title": "How a Tiny Island Got Richer Than the USA 🇺🇸🤯 🇳🇷Nauru Island",
+   "hook": "",
+   "kind": "short",
+   "source": "competitor",
+   "from_title": "How a Tiny Island Got Richer Than the USA 🇺🇸🤯 🇳🇷Nauru Island",
+   "ratio": 1.64,
+   "added_at": "2026-12-02T19:23:53+00:00"
+  }
+ ],
+ "skip": []
 }

@@ -345,9 +345,9 @@ def generate_openai_thumbnail(lesson: Lesson, output_path: Path, channel=None,
 
 def cloudflare_thumbnail_ready() -> bool:
     """Cloudflare Workers AI (free daily allowance) has both its keys."""
-    from .image_assets import cloudflare_account_id, cloudflare_api_token
+    from .image_assets import cloudflare_account_id, cloudflare_api_token, cloudflare_off
 
-    return bool(cloudflare_account_id() and cloudflare_api_token())
+    return bool(cloudflare_account_id() and cloudflare_api_token()) and not cloudflare_off()
 
 
 def generate_cloudflare_thumbnail(lesson: Lesson, output_path: Path, channel=None,

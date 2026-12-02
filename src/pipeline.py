@@ -21,7 +21,10 @@ def _cleanup_run(run_dir: Path) -> None:
     """Delete big disposable render files; keep the final video, thumbnail, subtitles."""
     # scene_timings.json gives a video uploaded later its real chapters, and the
     # QA report stays with the video it describes (both a few KB).
-    keep = {"video.mp4", "thumbnail.jpg", "subtitles.srt", "scene_timings.json", "qa_report.json"}
+    # video_with_end_screen.mp4 is the file a long video uploads from; deleting it
+    # lost every long video that had to wait for the next day's quota.
+    keep = {"video.mp4", "video_with_end_screen.mp4", "thumbnail.jpg", "subtitles.srt",
+            "scene_timings.json", "qa_report.json"}
     try:
         for f in run_dir.iterdir():
             if f.is_file() and f.name not in keep:

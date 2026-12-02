@@ -456,7 +456,8 @@ def _queue_view(ch) -> dict:
 
 _SEO_KIND = {"seo": ("✏️", "Title/tags/description badle"), "thumbnail": ("🖼", "Naya thumbnail lagaya"),
              "cleanup": ("🧹", "Description se filler hataya"), "topic": ("💡", "Naya topic diya"),
-             "audit": ("📋", "Channel audit"), "measure": ("📈", "Nateeja naapa")}
+             "audit": ("📋", "Channel audit"), "measure": ("📈", "Nateeja naapa"),
+             "thumb_fix": ("🛠", "Galat thumbnail theek kiya"), "thumb_check": ("🔍", "Thumbnails check kiye")}
 
 
 def _seo_activity(ch) -> dict:

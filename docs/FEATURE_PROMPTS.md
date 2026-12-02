@@ -325,3 +325,104 @@ Check every tab on a wide and a phone-sized screen with screenshots.
 - History channels with "verified facts" on must pick topics from their own genre
   only (filter the source articles by genre before choosing).
 ```
+
+---
+
+# Added later (19-23)
+
+## 19. Line of next videos (dashboard → CI), filled by the owner and by the SEO Expert
+
+```
+Add a "Next videos" line per channel that the scheduled CI job reads, so a topic
+chosen on the dashboard (or by the AI SEO Expert) becomes the next video even when
+the PC is off. First read how the daily job picks a topic (topic bank, competitor
+ideas, trends) and tell me where the line will plug in.
+- Owner's items live in a JSON file on the main branch (e.g. data/topic_queue.json:
+  id, channel, title, hook, kind short|long|any, source owner|seo|competitor,
+  from_title, ratio, added_at, plus a "skip" list). The dashboard writes it through
+  the GitHub contents API (gh api PUT with the file's sha), then git pull --ff-only.
+  Always re-read GitHub's copy before changing it (another PC may have edited it).
+- The SEO Expert's own picks are rows in a table in the bot's state database
+  (written by the CI run itself, no git push needed). One pick a day from its
+  latest audit's topics, at most 3 waiting per channel.
+- Used items are recorded in a state table (id, channel, used_at, kind, our_title)
+  only after the script is written, so a failed script leaves the topic in line;
+  remember items handed out in this process so one run does not use an item twice.
+- Order: owner's items, then SEO picks, then competitor hot topics, then the
+  channel's own list. For a fact-checked history channel the queued title must
+  still match a Wikipedia article; if not, mark it used with the reason.
+- The CI restore step must keep main's copy of the file over the state branch's
+  copy (git checkout HEAD -- data/topic_queue.json after unpacking state).
+- The prompt brief says who chose the topic; for a competitor's subject reuse the
+  "subject only, never copy their title or lines" brief. Our title may improve the
+  wording; do not reject our draft for being similar to our own queued title.
+- Dashboard card on the Competitors tab: add (topic, hook, Short/Long), list with
+  state (waiting #n / made + our title), move up, remove (removing an SEO pick adds
+  its id to "skip"). "Add to line" buttons on each competitor video, on the SEO
+  audit's topics and on a video analysis.
+Test: add a test topic, see it on GitHub, take() it as the CI would, remove it.
+```
+
+## 20. "What the SEO Expert did" activity log with results
+
+```
+On the SEO tab add a card that shows, day by day, everything the automatic SEO
+work did on this channel: new title (old one struck through, new one bold, which
+fields changed, views and views/day at that moment), new thumbnail (with the video
+picture), filler removed from a description, topic put in the line, audit run,
+thumbnail fixes. Each change shows its 7-day result (views/day after vs before:
+better / same / worse) or "result on <date>". Totals at the top.
+The real work happens in CI, so read CI's state database: download it from the
+state branch in a background thread when the local copy is older than an hour
+(write to a .part file, then rename) and fall back to the local database.
+```
+
+## 21. Guardian: is each channel still making videos?
+
+```
+Add a production watcher to the channel Guardian: per channel per UTC day, read the
+run log and the videos table; if nothing was made today and at least 2 builds
+failed, report "No video made today: N builds failed" with the last error; if
+nothing ran or finished by 14:00 UTC, report "No video made today". One finding per
+channel per day (key includes the date) so the phone gets it once.
+Also: for failed CI runs only count the latest finished run of each workflow (a
+failure fixed by a later run is history) and ignore hand-run setup workflows.
+Test on real state: the channel that made nothing is reported, the others are quiet.
+```
+
+## 22. Hand waiting videos to YouTube Studio when the API quota is the bottleneck
+
+```
+YouTube's Data API allows about 5 uploads a day per project; the website has no such
+quota. Add a manual CI workflow "Studio export" (input: channel) that, for the video
+ids listed in data/studio_manual.json (main branch), gets each video back from the
+kept artifacts (download each artifact once, newest first, until all are found),
+writes the exact title / description / tags the bot would use plus a suggested
+schedule time in the owner's time zone (times between the bot's own release times),
+and uploads EACH video as its own small artifact (a matrix job), so a slow or
+unstable connection only re-downloads one video. The uploader must skip every id in
+data/studio_manual.json (mark it "studio_manual") so the bot never uploads it too;
+the export must not touch the bot's state. Keep main's copy of the list when state
+is restored.
+```
+
+## 23. Fixes worth copying
+
+```
+- Cleanup after a render must keep the file a long video uploads from (e.g.
+  video_with_end_screen.mp4); deleting it lost every long video that had to wait
+  for the next day's upload quota.
+- Shared free image allowance (Cloudflare Workers AI 10,000 neurons/day): the
+  automatic SEO/thumbnail and Guardian steps run with CLOUDFLARE_OFF=1 so the
+  allowance is left for the videos (a cartoon channel cannot render without it).
+- Pollinations' keyless endpoint answers 402 when busy and its free images are
+  blurry and watermarked: never use them for a channel's scenes.
+- An AI thumbnail headline that stays off-style after its size corrections: try the
+  headline taken from the video title on the same picture and keep the better card.
+- AI titles returned in lower case get Title Case (keep words that already carry a
+  capital, like DNA or 2045, and small words like "of", "by").
+- The automatic SEO leaves alone any video changed in the last 30 days, whatever
+  was changed, so each change can be measured on its own.
+- A history channel with no subject list of its own must get a genre brief (e.g.
+  "real historical mysteries"), not a default "heroes and sports stars" one.
+```

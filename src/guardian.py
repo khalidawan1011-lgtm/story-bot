@@ -310,6 +310,41 @@ def watch_videos(channel) -> list[Finding]:
     return out
 
 
+def watch_production(channel) -> list[Finding]:
+    """Is the channel still making videos? Builds that keep failing (Pondermals
+    made nothing on 2 Dec: no image service had quota left) or a whole day
+    without a new video. One finding per channel per day."""
+    from .run_log import LOG_FILE
+
+    now = datetime.now(timezone.utc)
+    today = now.date().isoformat()
+    try:
+        entries = json.loads(LOG_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        entries = []
+    mine = [e for e in entries if isinstance(e, dict) and e.get("channel") == channel.id
+            and str(e.get("at", ""))[:10] == today]
+    failed = [e for e in mine if not e.get("ok")]
+    made = sum(1 for e in mine if e.get("ok"))
+    if not made:
+        conn = _conn()
+        try:
+            made = conn.execute("SELECT COUNT(*) FROM videos WHERE channel = ? AND substr(created_at, 1, 10) = ?",
+                                (channel.id, today)).fetchone()[0]
+        finally:
+            conn.close()
+    if made:
+        return []
+    if len(failed) >= 2:
+        reason = str(failed[-1].get("detail") or "")[:220]
+        return [Finding(f"production:{channel.id}:{today}", channel.id, "videos", "warn",
+                        f"No video made today: {len(failed)} builds failed", reason)]
+    if now.hour >= 14:
+        return [Finding(f"production:{channel.id}:{today}", channel.id, "videos", "warn",
+                        "No video made today", "No build ran or finished for this channel since midnight UTC.")]
+    return []
+
+
 def watch_thumbnails(channel) -> list[Finding]:
     from . import ai_studio
     from .thumbnail_memory import card_for
@@ -475,7 +510,7 @@ def run() -> list[str]:
     for channel in load_channels():
         if not channel.token_path.exists():
             continue
-        for watcher in (watch_health, watch_videos, watch_thumbnails, watch_analytics, watch_comments,
+        for watcher in (watch_health, watch_production, watch_videos, watch_thumbnails, watch_analytics, watch_comments,
                         watch_competitors):
             try:
                 found += watcher(channel)

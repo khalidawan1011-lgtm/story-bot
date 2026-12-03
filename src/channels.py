@@ -97,6 +97,15 @@ class Channel:
     clip_check_required: bool = False
     # Last-resort NASA searches when nothing fits a line ("spiral galaxy").
     clip_fallback_queries: tuple = ()
+    # Days a clip this channel used stays out of its other videos (used_clips
+    # table; the studio bot uses 30). 0 = only within one video, as before.
+    clip_memory_days: int = 0
+    # The studio bot's stricter clip matching: a NASA clip's title itself must
+    # name the thing, more "talk" titles skipped, people words matched in the
+    # plural too (surgeons, astronauts ...), the frame check refuses another
+    # thing of the same kind (Mars for a galaxy) and asks every Gemini key and
+    # model before giving up. Off = the matching this bot always had.
+    strict_clip_match: bool = False
     # The music's mood (music_moods.MOODS: "ambient", "calm", "epic" ...);
     # empty = chosen from the genre, tone and script as before.
     music_mood: str = ""

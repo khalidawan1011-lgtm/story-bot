@@ -387,6 +387,20 @@ def _names_from(raw) -> list[str]:
     return [name for name in names if name and name != "None"]
 
 
+def _full_used_list() -> bool:
+    """FULL_DO_NOT_REPEAT=on (the kids/stories bot's fix): the model is shown the
+    whole list of used names, not its first 3,000 characters, and asked up to
+    three times. Cut at 3,000 the list hid most of Crime's 200+ used names, the
+    model offered them again and the channel made no video (2 Dec 2026)."""
+    import os
+
+    return os.getenv("FULL_DO_NOT_REPEAT", "").strip().lower() in {"1", "on", "true", "yes"}
+
+
+def _used_text(used: set[str]) -> str:
+    return "; ".join(sorted(used))[:12000 if _full_used_list() else 3000] or "none"
+
+
 def _suggested_subjects(channel: Channel, used: set[str]) -> list[str]:
     """More real people, asked from the script model once the list is used up.
 
@@ -421,7 +435,7 @@ def _suggested_subjects(channel: Channel, used: set[str]) -> list[str]:
         raw = _script_json(
             brief.replace("Name 15 ", "Name 25 ") + "\n"
             "Give 25 names, and prefer specific, less obvious subjects over the most famous ones.\n"
-            f"Do not repeat any of these: {'; '.join(sorted(used))[:3000] or 'none'}.\n"
+            f"Do not repeat any of these: {_used_text(used)}.\n"
             + (f"The channel already has videos on these, so none of their subjects either: {recent[:3000]}.\n"
                if recent else "")
             + 'Return ONLY JSON: {"names": [str]}'
@@ -430,7 +444,7 @@ def _suggested_subjects(channel: Channel, used: set[str]) -> list[str]:
         return _SUGGESTED[channel.id]
     raw = _script_json(
         brief + "\n"
-        f"Do not repeat any of these: {'; '.join(sorted(used))[:3000] or 'none'}.\n"
+        f"Do not repeat any of these: {_used_text(used)}.\n"
         'Return ONLY JSON: {"names": [str]}'
     )
     return _names_from(raw)
@@ -477,9 +491,24 @@ def next_article(channel: Channel, long_form: bool = False) -> Article:
     for pool in (names, None):
         if pool is None:
             try:
-                pool = fresh(_suggested_subjects(channel, used))
+                offered = _suggested_subjects(channel, used)
             except Exception as exc:
                 raise RuntimeError(f"No unused real subject left and none could be suggested ({exc})") from exc
+            pool = fresh(offered)
+            if not pool and not avoid and _full_used_list():
+                # FULL_DO_NOT_REPEAT: asked twice more, the names it offered excluded too.
+                offered_before = {name.lower() for name in offered}
+                for _attempt in range(2):
+                    print(f"[verified_facts] {channel.id}: all {len(offered)} suggested subjects were used "
+                          "already; asking again")
+                    try:
+                        offered = _suggested_subjects(channel, used | offered_before)
+                    except Exception as exc:
+                        raise RuntimeError(f"No unused real subject left and none could be suggested ({exc})") from exc
+                    pool = [name for name in fresh(offered) if name.lower() not in offered_before]
+                    if pool:
+                        break
+                    offered_before |= {name.lower() for name in offered}
             if avoid and not pool:
                 _SUGGESTED.pop(channel.id, None)  # all used up: a new list next time
         for name in pool[:25 if avoid else 12]:

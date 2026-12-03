@@ -194,6 +194,9 @@ def main() -> None:
     audit.add_argument("--channel", default="", help="Only this channel id (blank = all).")
     sub.add_parser("guardian", help="Channel Guardian: watch every channel, fix small things, ask about big ones.")
     sub.add_parser("telegram", help="Act on the owner's Telegram presses (Approve / Reject, /status).")
+    # The kids/stories bot's names for the same step (its workflow called telegram-poll).
+    sub.add_parser("telegram-poll", help="Same as telegram (the kids/stories bot's name for it).")
+    sub.add_parser("scorecard", help="Views at 24/72 h, YouTube Analytics per video, and the weekly scorecard.")
     sub.add_parser("autopilot", help="SEO and thumbnails on every channel by themselves (once a day).")
     qa_list = sub.add_parser("qa-list", help="Video QA reports: verdict, problems and what to fix.")
     qa_list.add_argument("--limit", default="20")
@@ -368,7 +371,7 @@ def main() -> None:
         return
     elif args.command == "daily-all":
         from .daily_runner import _can_publish, hours_since_last_short, short_videos_generated_today_count
-        from .slots import channel_slot, describe, missed_late_slot, wanted_slots
+        from .slots import channel_slot, describe, missed_late_slot, out_of_time, overdue_first, wanted_slots
 
         override = str(getattr(args, "count", "") or "").strip()
         slot = wanted_slots(args.slot)
@@ -376,11 +379,14 @@ def main() -> None:
         # CATCH_UP_LATE_SLOTS=on: an automatic run before the first daytime slot
         # also builds a channel whose late slot's run was lost (slots.missed_late_slot).
         catch_up = _env_on("CATCH_UP_LATE_SLOTS") and str(args.slot).strip().lower() == "auto"
-        for channel in load_channels():
+        for channel in overdue_first(load_channels()):
             if slot is not None and channel_slot(channel) not in slot:
                 if not catch_up or not missed_late_slot(channel, hours_since_last_short(channel.id)):
                     continue
                 print(f"[{channel.id}] catching up: its last slot's run was lost")
+            if out_of_time():
+                print(f"[{channel.id}] LEFT for the next run (this run is already long)")
+                continue
             if not _can_publish(channel):
                 # Rendering for a channel nobody signed in to only wastes the run.
                 print(f"[{channel.id}] SKIPPED not connected")
@@ -401,9 +407,11 @@ def main() -> None:
         return
     elif args.command == "page-posts":
         from .page_posts import run_daily_posts
-        from .slots import wanted_slots
+        from .slots import due_slots, wanted_slots
 
-        slot = wanted_slots(args.slot)
+        # Picture posts go out at once (not scheduled): only the slots that
+        # have begun, never the ones built ahead (BUILD_AHEAD_SLOTS).
+        slot = due_slots() if str(args.slot).strip().lower() == "auto" else wanted_slots(args.slot)
         for channel_id, status in run_daily_posts(slot=slot, dry_run=_bool(args.dry_run)):
             print(f"[{channel_id}] {status}")
         return
@@ -511,10 +519,23 @@ def main() -> None:
         for note in guardian_run():
             print(note)
         return
-    elif args.command == "telegram":
+    elif args.command in ("telegram", "telegram-poll"):
         from .telegram_commands import process
         for note in process():
             print(note)
+        return
+    elif args.command == "scorecard":
+        from . import scorecard
+
+        print(f"views marked at 24/72 h: {scorecard.mark_views()}")
+        for message in scorecard.fetch_analytics():
+            print(message)
+        for card in scorecard.build():
+            week, base = card["week"], card["baseline"]
+            print(f"[{card['channel']}] this week {week['videos']} Shorts, median views {week['median_views']} "
+                  f"(28 days before: {base['median_views']}); hooks: "
+                  + (", ".join(f"{k} {v['videos']} videos median {v['median_views']}" for k, v in card["hooks"].items())
+                     or "none yet"))
         return
     elif args.command == "autopilot":
         from .autopilot import run_all

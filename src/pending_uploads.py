@@ -71,7 +71,7 @@ def pending_rows(
         return []
     if content_type not in {None, "short", "long"}:
         raise ValueError("content_type must be short, long, or None")
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     conn.row_factory = sqlite3.Row
     try:
         where = ["status IN ('rendered', 'upload_failed', 'thumbnail_pending', 'daily_upload_pending')"]
@@ -270,7 +270,7 @@ def find_uploaded_duplicate(
     exclude_video_id: int | None = None,
 ) -> tuple[int, str, str] | None:
     """Return an existing YouTube copy of this topic or exact MP4."""
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     conn.row_factory = sqlite3.Row
     try:
         rows = conn.execute(
@@ -316,7 +316,7 @@ def find_uploaded_duplicate(
 def mark_duplicate_blocked(video_id: int, duplicate: tuple[int, str, str]) -> None:
     old_id, old_url, reason = duplicate
     message = f"Duplicate upload blocked ({reason}); existing video #{old_id}: {old_url}"
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     try:
         conn.execute(
             """UPDATE videos SET status = 'duplicate_blocked', error = ?,
@@ -427,7 +427,7 @@ def reapply_thumbnails(hours: float = 30) -> list[str]:
     from .youtube_upload import set_thumbnail
 
     since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     try:
         rows = conn.execute(
             """SELECT id, channel, video_url, thumbnail_path, status FROM videos
@@ -439,7 +439,7 @@ def reapply_thumbnails(hours: float = 30) -> list[str]:
         conn.close()
     messages = []
     restyled = set()
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     try:
         restyled = {r[0] for r in conn.execute(
             "SELECT video_id FROM thumbnail_audit WHERE COALESCE(note, '') LIKE 'restyled%'")}
@@ -502,7 +502,7 @@ def reapply_thumbnails(hours: float = 30) -> list[str]:
             mark_thumbnail_pending(row_id, url, str(exc))
             new_status, note = "thumbnail_pending", f"thumbnail FAILED: {str(exc)[:160]}"
         if new_status != status:
-            conn = sqlite3.connect(settings.db_path)
+            conn = sqlite3.connect(settings.db_path, timeout=30)
             try:
                 conn.execute("UPDATE videos SET status = ? WHERE id = ?", (new_status, row_id))
                 conn.commit()
@@ -545,7 +545,7 @@ def thumbnail_upload_allowed(channel_id: str) -> bool:
     if str(channel_id) in _thumbnail_disabled_channels():
         return False
     since = _thumbnail_reenabled_at(channel_id)
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     try:
         needle = "%doesn't have permissions to upload and set custom video thumbnails%"
         if since:
@@ -569,7 +569,7 @@ def thumbnail_upload_allowed(channel_id: str) -> bool:
 
 def _mark_files_lost(video_id: int) -> None:
     """Take a video whose files are gone for good out of the upload queue."""
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     try:
         conn.execute(
             "UPDATE videos SET status = 'files_lost', error = ?, upload_progress = 0 WHERE id = ?",
@@ -589,7 +589,7 @@ def _never_written(video_id: int) -> bool:
     ("Create a factual, neutral ... explainer about ..."). Those must not reach
     YouTube now that left-over videos can be fetched back and uploaded.
     """
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     try:
         found = conn.execute("SELECT title FROM videos WHERE id = ?", (video_id,)).fetchone()
         # Only a title that opens with the instruction: "How to Create a
@@ -608,7 +608,7 @@ def _never_written(video_id: int) -> bool:
 
 def _set_error(video_id: int, error: str, publish_at: str | None = None) -> None:
     """Record why a video is waiting, without changing its status."""
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     try:
         if publish_at:
             conn.execute("UPDATE videos SET error = ?, publish_at = ? WHERE id = ?", (error, publish_at, video_id))
@@ -622,7 +622,7 @@ def _set_error(video_id: int, error: str, publish_at: str | None = None) -> None
 def _hold(video_id: int, row, error: str) -> None:
     """Put a video that may not upload yet back to waiting (never left at 'uploading')."""
     status = "daily_upload_pending" if bool(row["is_daily"]) else "rendered"
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     try:
         conn.execute("UPDATE videos SET status = ?, error = ?, upload_progress = 0 "
                      "WHERE id = ? AND video_url IS NULL", (status, error, video_id))
@@ -647,7 +647,7 @@ def _qa_gate(video_id: int, row, lesson, channel, video_path: Path, metadata: di
     """None when the video may upload; otherwise why not (its status is set)."""
     from .video_qa import link_video, run_qa, save, summary_line
 
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     try:
         conn.execute("""CREATE TABLE IF NOT EXISTS video_qa (
             id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT, video_id INTEGER, channel TEXT,
@@ -682,7 +682,7 @@ def _qa_gate(video_id: int, row, lesson, channel, video_path: Path, metadata: di
             video_event(channel.name, str(row["title"] or row["topic"]), status, qa=qa, qa_id=qa_id)
         except Exception as exc:
             print(f"[notify] skipped: {exc}")
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     try:
         conn.execute("UPDATE videos SET status = ?, error = ?, upload_progress = 0 WHERE id = ? AND video_url IS NULL",
                      (status, line[:900], video_id))
@@ -713,7 +713,7 @@ def _process_row(row: sqlite3.Row, *, bypass_safety_cap: bool = False) -> str:
     if video_id in studio_manual_ids():
         # The owner uploads this one in YouTube Studio; uploading it here too
         # would put it on the channel twice.
-        with sqlite3.connect(settings.db_path) as conn:
+        with sqlite3.connect(settings.db_path, timeout=30) as conn:
             conn.execute("UPDATE videos SET status = 'studio_manual', error = ? WHERE id = ?",
                          ("Handed to the owner for a YouTube Studio upload; the bot does not upload it.", video_id))
         return f"{video_id}: handed to YouTube Studio (owner uploads it), skipped"
@@ -911,7 +911,7 @@ def recover_stuck_uploads(minutes: int = 30) -> int:
     if not settings.db_path.exists():
         return 0
     cutoff = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     try:
         moved = conn.execute(
             """UPDATE videos
@@ -942,7 +942,7 @@ def retry_pending_uploads(
 def daily_pending_rows(limit: int = 20) -> list[sqlite3.Row]:
     if not settings.db_path.exists():
         return []
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     conn.row_factory = sqlite3.Row
     try:
         return conn.execute(
@@ -972,7 +972,7 @@ def retry_daily_uploads(limit: int = 20) -> list[str]:
 def _row_by_id(video_id: int) -> sqlite3.Row | None:
     if not settings.db_path.exists():
         return None
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     conn.row_factory = sqlite3.Row
     try:
         return conn.execute(
@@ -989,7 +989,7 @@ def _row_by_id(video_id: int) -> sqlite3.Row | None:
 def _published_rows(limit: int, channel_id: str | None = None) -> list[sqlite3.Row]:
     if not settings.db_path.exists():
         return []
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     conn.row_factory = sqlite3.Row
     try:
         where = ["video_url IS NOT NULL", "video_url <> ''", "hidden_at IS NULL"]
@@ -1083,7 +1083,7 @@ def keep_pending_files(dest: Path) -> list[str]:
 
     if not settings.db_path.exists():
         return []
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     try:
         marks = ",".join("?" for _ in KEEP_STATUSES)
         rows = conn.execute(
@@ -1097,6 +1097,7 @@ def keep_pending_files(dest: Path) -> list[str]:
         if not video_url:
             files.append(Path(str(video_path or "")))  # a video already on YouTube only needs its card
             files.append(Path(str(video_path or "")).with_name("scene_timings.json"))  # its real chapters
+            files.append(Path(str(video_path or "")).with_name("synthetic_media.txt"))  # AI anchor marker
         for source in files:
             from .github_artifacts import KEPT_FILES
 
@@ -1106,3 +1107,70 @@ def keep_pending_files(dest: Path) -> list[str]:
                 shutil.copy2(source, target)
                 kept.append(f"{source.parent.name}/{source.name}")
     return kept
+
+
+# ------------------------------------------------------------ on YouTube
+# This channel's own recent uploads by title, for topic_similarity.recent_titles
+# (channels with avoid_covered_subjects): a run that is cancelled never saves
+# the database, and the next one did not know what it had uploaded.
+_ON_YOUTUBE: dict[str, dict[str, str]] = {}  # channel id -> normalized title -> video URL
+_LONG_ON_YOUTUBE: dict[str, set[str]] = {}  # channel id -> normalized titles of its long videos
+_LONG_SECONDS = 180
+
+
+def _title_key(title: object) -> str:
+    """A title reduced to what makes it the same video: the "| Channel" suffix,
+    hashtags, emoji and punctuation are dropped, and word order does not count
+    ("Mars Has Ice | Quasorynth #space" == "ice has mars")."""
+    text = str(title or "").split(" | ")[0].lower()
+    text = re.sub(r"#\w+", " ", text)
+    return " ".join(sorted(re.sub(r"[^\w]+", " ", text).split()))
+
+
+def _iso_seconds(value: object) -> int:
+    """'PT1M23S' -> 83."""
+    match = re.fullmatch(r"P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?", str(value or ""))
+    if not match:
+        return 0
+    days, hours, minutes, seconds = (int(part or 0) for part in match.groups())
+    return ((days * 24 + hours) * 60 + minutes) * 60 + seconds
+
+
+def youtube_titles(channel) -> dict[str, str]:
+    """This channel's recent uploads (any privacy) by title; read once per run, {} on any error."""
+    if channel.id in _ON_YOUTUBE:
+        return _ON_YOUTUBE[channel.id]
+    found: dict[str, str] = {}
+    try:
+        from .youtube_upload import _youtube
+
+        youtube = _youtube(channel.client_secret_path, channel.token_path)
+        uploads = youtube.channels().list(part="contentDetails", mine=True).execute()["items"][0][
+            "contentDetails"]["relatedPlaylists"]["uploads"]
+        token = None
+        long_titles: set[str] = set()
+        for _ in range(4):  # the newest 200 uploads, 8 quota units with their lengths
+            page = youtube.playlistItems().list(part="snippet", playlistId=uploads, maxResults=50,
+                                                pageToken=token).execute()
+            titles_by_id: dict[str, str] = {}
+            for item in page.get("items", []):
+                snippet = item.get("snippet") or {}
+                video_id = (snippet.get("resourceId") or {}).get("videoId")
+                if video_id:
+                    key = _title_key(snippet.get("title"))
+                    found.setdefault(key, f"https://www.youtube.com/watch?v={video_id}")
+                    titles_by_id[video_id] = key
+            if titles_by_id:
+                details = youtube.videos().list(part="contentDetails", id=",".join(titles_by_id)).execute()
+                for video in details.get("items", []):
+                    if _iso_seconds((video.get("contentDetails") or {}).get("duration")) > _LONG_SECONDS:
+                        long_titles.add(titles_by_id.get(video.get("id"), ""))
+            token = page.get("nextPageToken")
+            if not token:
+                break
+        _LONG_ON_YOUTUBE[channel.id] = long_titles
+    except Exception as exc:
+        print(f"[duplicates] {channel.id}: could not read the channel's uploads ({exc})")
+        return {}
+    _ON_YOUTUBE[channel.id] = found
+    return found

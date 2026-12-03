@@ -678,7 +678,7 @@ def _vision_json(prompt: str, image: bytes | None) -> dict:
     import base64
     import urllib.request
 
-    from .genre_topics import _extract_json, gemini_keys
+    from .genre_topics import _extract_json, gemini_keys, gemini_request
 
     if image:
         for model in [*SEO_MODELS, settings.gemini_model]:
@@ -689,10 +689,8 @@ def _vision_json(prompt: str, image: bytes | None) -> dict:
                                                              "data": base64.b64encode(image).decode()}}]}],
                     "generationConfig": {"responseMimeType": "application/json", "temperature": 0.7},
                 }).encode("utf-8")
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}"
                 try:
-                    with urllib.request.urlopen(urllib.request.Request(
-                            url, data=body, headers={"Content-Type": "application/json"}), timeout=120) as r:
+                    with urllib.request.urlopen(gemini_request(model, key, body), timeout=120) as r:
                         payload = json.loads(r.read())
                     result = _extract_json(payload["candidates"][0]["content"]["parts"][0]["text"])
                     result["saw_thumbnail"] = True

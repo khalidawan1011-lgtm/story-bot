@@ -683,7 +683,7 @@ def summary(db_path=None, limit: int = 10) -> list[dict]:
 
     from .config import settings
 
-    conn = sqlite3.connect(db_path or settings.db_path)
+    conn = sqlite3.connect(db_path or settings.db_path, timeout=30)
     try:
         rows = []
         for sql in ("SELECT channel, replied_at AS at, reply_text AS text, 'reply' AS kind FROM comment_replies",

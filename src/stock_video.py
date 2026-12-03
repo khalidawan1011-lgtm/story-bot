@@ -251,6 +251,7 @@ def _commons_clip(scene: Scene, output_path: Path, run_dir: Path, landscape: boo
     """A real archival film clip from Wikimedia Commons, cut to this scene."""
     import subprocess
 
+    from .clip_sources import channel_clips, remember_clip
     from .page_posts import _FREE_LICENCE
     from .visuals import ffmpeg_bin
 
@@ -271,6 +272,10 @@ def _commons_clip(scene: Scene, output_path: Path, run_dir: Path, landscape: boo
             # category, and carry every word of it: one shared word let "Denzel
             # Washington" bring up a film of somebody else from Washington.
             if not query_words <= {w.lower() for w in re.findall(r"[A-Za-z]{3,}", title)}:
+                continue
+            # Another stretch of a film this video already uses is fine; a film
+            # one of the channel's other videos used is not (clip_memory_days).
+            if title not in used and f"commons:{title}" in channel_clips():
                 continue
             seconds = float(meta.get("Duration", {}).get("value") or info.get("duration") or 0) or 60.0
             renditions = [d for d in info.get("derivatives") or []
@@ -313,6 +318,7 @@ def _commons_clip(scene: Scene, output_path: Path, run_dir: Path, landscape: boo
                 "source_page": str(info.get("descriptionurl") or ""),
             }), encoding="utf-8")
             print(f"[archive] {output_path.stem}: {title} at {start:.0f}s")
+            remember_clip(f"commons:{title}")
             return output_path
     raise RuntimeError(f"no archive film for {', '.join(tried) or 'this scene'}")
 
@@ -371,6 +377,41 @@ _PEOPLE_WORDS = {
     "inmate", "inmates", "convict", "criminal", "thief", "robber", "hands", "hand", "silhouette",
     "climber", "hiker", "tourist", "fan", "fans", "audience", "speaker", "politician",
 }
+# strict_clip_match: only "doctor" was listed, so "doctors-in-an-operating-room" got through.
+_STRICT_PEOPLE_WORDS = _PEOPLE_WORDS | {
+    "surgeon", "surgeons", "surgery", "medic", "dentist", "scientist", "researcher", "engineer",
+    "technician", "astronaut", "staff", "team", "teamwork", "employee", "colleague", "coworker",
+    "businesswoman", "businesspeople", "chef", "waiter", "worker", "workers", "nurses", "doctors",
+}
+
+
+def has_people(words: set[str]) -> bool:
+    """True when a clip's title or tags name a person (strict_clip_match: plurals and more jobs too)."""
+    from .clip_sources import _context
+
+    if not _context["match"]:
+        return bool(words & _PEOPLE_WORDS)
+    return any(word in _STRICT_PEOPLE_WORDS or word.rstrip("s") in _STRICT_PEOPLE_WORDS
+               or (word.endswith("es") and word[:-2] in _STRICT_PEOPLE_WORDS) for word in words)
+
+
+def off_topic_words(channel=None) -> set[str]:
+    """Settings this channel never shows (channels.json "clip_off_topic")."""
+    return {str(w).strip().lower() for w in (getattr(channel, "clip_off_topic", ()) or ()) if str(w).strip()}
+
+
+def set_clip_context(channel=None, loose: bool = False) -> None:
+    """What this channel asks of its clips (clip_sources.set_context); defaults when not set."""
+    from .clip_sources import set_context
+
+    try:
+        memory = int(getattr(channel, "clip_memory_days", 0) or 0)
+    except (TypeError, ValueError):
+        memory = 0
+    set_context(topic=str(getattr(channel, "clip_subject", "") or ""),
+                strict=bool(getattr(channel, "clip_check_required", False)) or loose,
+                loose=loose, banned=off_topic_words(channel), channel=str(getattr(channel, "id", "") or ""),
+                memory=memory, match=bool(getattr(channel, "strict_clip_match", False)))
 
 
 def _page_words(video: dict) -> set[str]:
@@ -387,7 +428,7 @@ def _relevant(video: dict, wanted: set[str], strict_people: bool) -> bool:
     words is not used; on fact channels neither is one with people in it.
     """
     words = _page_words(video)
-    if strict_people and words & _PEOPLE_WORDS:
+    if strict_people and has_people(words):
         return False
     if not words:
         return not strict_people
@@ -449,6 +490,8 @@ def fetch_scene_clip(
     from .verified_facts import is_verified_channel
 
     errors: list[str] = []
+    # Every search starts from this channel's clip settings (all off = as before).
+    set_clip_context(channel)
     fact_channel = is_verified_channel(channel)
     sources = default_sources(channel)
     if fact_channel and not getattr(channel, "clip_sources", ()) and "commons" not in sources:
@@ -479,6 +522,20 @@ def fetch_scene_clip(
                                     no_people, errors)
         except Exception as exc:
             errors.append(f"{source}: {exc}")
+    # Last resort before the scene's own picture (clip_fallback_queries): real
+    # footage of the channel's subject in general (a galaxy, a nebula) from
+    # NASA, checked only for showing that subject. Never off-topic.
+    fallback = [str(q).strip().lower() for q in (getattr(channel, "clip_fallback_queries", ()) or ())
+                if str(q).strip()]
+    if fallback:
+        set_clip_context(channel, loose=True)
+        try:
+            return nasa_clip(scene, output_path, run_dir,
+                             [(query, query.split()[-1]) for query in fallback], min_seconds)
+        except Exception as exc:
+            errors.append(f"fallback: {exc}")
+        finally:
+            set_clip_context(channel)
     detail = " | ".join(errors[-3:]) if errors else "no clip source for this scene"
     raise RuntimeError(f"No stock clip for scene '{scene.label}': {detail}")
 
@@ -486,7 +543,7 @@ def fetch_scene_clip(
 def _pexels_clip(scene: Scene, output_path: Path, run_dir: Path, channel, landscape: bool,
                  min_seconds: float, no_people: bool, errors: list[str]) -> Path:
     """A Pexels clip for this scene, or RuntimeError."""
-    from .clip_sources import _mark_used, _used, frame_matches
+    from .clip_sources import _mark_used, _used, frame_matches, off_topic, remember_clip
     from .thumbnails import pexels_api_key
 
     key = pexels_api_key()
@@ -511,7 +568,7 @@ def _pexels_clip(scene: Scene, output_path: Path, run_dir: Path, channel, landsc
         candidates = [
             video for video in videos
             if int(video.get("id") or 0) not in used and f"pexels:{video.get('id')}" not in rejected
-            and not _banned(video)
+            and not _banned(video) and not off_topic(_page_words(video))
             and _best_file(video, landscape)
             and (_names_must(video, must) and _relevant(video, {must}, no_people) if must
                  else _relevant(video, subject, no_people))
@@ -538,7 +595,7 @@ def _pexels_clip(scene: Scene, output_path: Path, run_dir: Path, channel, landsc
                 continue
             output_path.parent.mkdir(parents=True, exist_ok=True)
             output_path.write_bytes(data)
-            if not frame_matches(output_path, scene, no_people):
+            if not frame_matches(output_path, scene, no_people, generic=True):
                 _mark_used(run_dir, f"pexels:{video.get('id')}")
                 output_path.unlink(missing_ok=True)
                 continue
@@ -557,5 +614,6 @@ def _pexels_clip(scene: Scene, output_path: Path, run_dir: Path, channel, landsc
                 }, ensure_ascii=False, indent=2),
                 encoding="utf-8",
             )
+            remember_clip(f"pexels:{video.get('id')}")
             return output_path
     raise RuntimeError(" | ".join(errors[-3:]) if errors else "no search phrase for this scene")

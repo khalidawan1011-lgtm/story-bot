@@ -26,6 +26,17 @@ def _resolve_bin(env_val: str | None, exe_name: str) -> str:
     return exe_name.replace(".exe", "")
 
 
+def _telegram_file(key: str) -> str:
+    """One value from credentials/telegram.json; "" when the file or key is missing."""
+    try:
+        import json
+
+        value = json.loads((ROOT / "credentials" / "telegram.json").read_text(encoding="utf-8")).get(key)
+        return str(value or "").strip()
+    except Exception:
+        return ""
+
+
 @dataclass(frozen=True)
 class Settings:
     root: Path = ROOT
@@ -152,6 +163,10 @@ class Settings:
     # built-in bank. 0 turns it off and the channel goes back to bank-only.
     kids_fresh_topics_per_day: int = int(os.getenv("KIDS_FRESH_TOPICS_PER_DAY", "2"))
     gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite")
+    # The model for GEMINI_API_KEY_2 only (a key made after Nov 2026 cannot use
+    # the older models: 404). Blank = that key uses the same models as the rest.
+    gemini_api_key_2: str = os.getenv("GEMINI_API_KEY_2", "")
+    gemini_model_2: str = os.getenv("GEMINI_MODEL_2", "").strip()
     # Second free Gemini model tried when the primary model's daily free quota
     # is exhausted. On the free tier each model has its OWN daily limit, so a
     # different model on the same key keeps scripts flowing. Blank = skip.
@@ -193,8 +208,10 @@ class Settings:
     # Comma-separated Google Trends geo codes; the world news + Reddit sources
     # are always added on top. Blank-safe — a bad code just skips that source.
     trending_geos: str = os.getenv("TRENDING_GEOS", "US,GB,IN,PK,AE")
-    telegram_bot_token: str = os.getenv("TELEGRAM_BOT_TOKEN", "")
-    telegram_chat_id: str = os.getenv("TELEGRAM_CHAT_ID", "")
+    # .env first; without it credentials/telegram.json ({"token", "chat_id"}),
+    # where the kids bot keeps them.
+    telegram_bot_token: str = os.getenv("TELEGRAM_BOT_TOKEN") or _telegram_file("token")
+    telegram_chat_id: str = os.getenv("TELEGRAM_CHAT_ID") or _telegram_file("chat_id")
 
 
 settings = Settings()

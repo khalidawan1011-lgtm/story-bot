@@ -164,6 +164,65 @@ def _bank_rows(channel: Channel) -> dict:
 # Subjects whose script could not be written in this run; not offered again.
 _FAILED: dict[tuple[str, bool], set[str]] = {}
 
+# avoid_covered_subjects: subjects that can never work (no Wikipedia article,
+# an article too short, a subject the channel already covered), remembered
+# across runs. Kept only in the run, DimeHorizon looked up "Emergency fund" and
+# "Rebalancing (portfolio)" again in every run for a week and made no Short.
+UNUSABLE_FILE = settings.root / "data" / "unusable_subjects.json"
+UNUSABLE_DAYS = 30
+
+
+def _avoids_covered(channel) -> bool:
+    from .topic_similarity import enabled
+
+    return enabled(channel)
+
+
+def _unusable(channel_id: str, long_form: bool) -> set[str]:
+    from datetime import datetime, timedelta, timezone
+
+    try:
+        rows = json.loads(UNUSABLE_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return set()
+    since = (datetime.now(timezone.utc) - timedelta(days=UNUSABLE_DAYS)).isoformat()
+    kind = "long" if long_form else "short"
+    return {name for name, when in (rows.get(channel_id, {}).get(kind) or {}).items() if str(when) >= since}
+
+
+def mark_unusable(channel_id: str, long_form: bool, name: str) -> None:
+    """Not offered again in this run, nor in the next UNUSABLE_DAYS days."""
+    from datetime import datetime, timezone
+
+    name = str(name or "").strip().lower()
+    if not name:
+        return
+    _FAILED.setdefault((channel_id, long_form), set()).add(name)
+    try:
+        rows = json.loads(UNUSABLE_FILE.read_text(encoding="utf-8")) if UNUSABLE_FILE.exists() else {}
+        kind = "long" if long_form else "short"
+        rows.setdefault(channel_id, {}).setdefault(kind, {})[name] = datetime.now(timezone.utc).isoformat()
+        UNUSABLE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        UNUSABLE_FILE.write_text(json.dumps(rows, indent=1, ensure_ascii=False), encoding="utf-8")
+    except Exception as exc:
+        print(f"[verified_facts] {channel_id}: '{name}' not remembered as unusable ({exc})")
+
+
+def _covered_recently(channel: Channel, name: str, long_form: bool) -> str | None:
+    """A recent title of this channel (database or YouTube) that names this subject.
+
+    Only on channels with avoid_covered_subjects. Long videos are built from
+    Shorts on the same subject, so only Shorts are checked against."""
+    if long_form or not _avoids_covered(channel):
+        return None
+    try:
+        from .topic_similarity import name_covered, recent_titles
+
+        return name_covered(name, recent_titles(channel))
+    except Exception as exc:
+        print(f"[verified_facts] {channel.id}: recent titles not checked ({exc})")
+        return None
+
 
 def _used_subjects(channel: Channel, long_form: bool) -> set[str]:
     used = {
@@ -171,7 +230,10 @@ def _used_subjects(channel: Channel, long_form: bool) -> set[str]:
         for key, raw in _bank_rows(channel).items()
         if raw.get("source_title") and key.startswith("long_") == long_form
     }
-    return used | _FAILED.get((channel.id, long_form), set())
+    used |= _FAILED.get((channel.id, long_form), set())
+    if _avoids_covered(channel):
+        used |= _unusable(channel.id, long_form)
+    return used
 
 
 # A "world" run gives each country this many Shorts before moving on: 100
@@ -298,13 +360,61 @@ _SUGGEST_BRIEF = {
 }
 
 
+# avoid_covered_subjects: names the model proposed in this run, per channel:
+# one call serves every subject of the day.
+_SUGGESTED: dict[str, list[str]] = {}
+
+
+def _recent_titles_text(channel: Channel) -> str:
+    try:
+        from .topic_similarity import recent_titles
+
+        return "; ".join(t.split(" | ")[0] for t in recent_titles(channel)[:80])
+    except Exception:
+        return ""
+
+
+def _names_from(raw) -> list[str]:
+    """The names in the model's answer, whatever shape it came back in: the
+    models do not always keep to {"names": [...]} (a bare list, or the list
+    under another key: "'list' object has no attribute 'get'" ended five runs
+    of DimeHorizon with no Short)."""
+    if isinstance(raw, dict):
+        raw = raw.get("names") or next((v for v in raw.values() if isinstance(v, list)), [])
+    if not isinstance(raw, list):
+        raw = []
+    names = [str(item.get("name") if isinstance(item, dict) else item).strip() for item in raw]
+    return [name for name in names if name and name != "None"]
+
+
+def _full_used_list() -> bool:
+    """FULL_DO_NOT_REPEAT=on (the kids/stories bot's fix): the model is shown the
+    whole list of used names, not its first 3,000 characters, and asked up to
+    three times. Cut at 3,000 the list hid most of Crime's 200+ used names, the
+    model offered them again and the channel made no video (2 Dec 2026)."""
+    import os
+
+    return os.getenv("FULL_DO_NOT_REPEAT", "").strip().lower() in {"1", "on", "true", "yes"}
+
+
+def _used_text(used: set[str]) -> str:
+    return "; ".join(sorted(used))[:12000 if _full_used_list() else 3000] or "none"
+
+
 def _suggested_subjects(channel: Channel, used: set[str]) -> list[str]:
     """More real people, asked from the script model once the list is used up.
 
     The model only proposes names. Each still has to be a Wikipedia article,
     and the script is written from that article, so a made-up name ends here.
+    With avoid_covered_subjects the model is shown the channel's recent video
+    titles too (told only the topic bank, it kept offering subjects already on
+    YouTube), asked for 25 less obvious names, and its list serves the run.
     """
     from .genre_topics import _script_json
+
+    avoid = _avoids_covered(channel)
+    if avoid and _SUGGESTED.get(channel.id):
+        return _SUGGESTED[channel.id]
 
     genre = str(channel.genre).lower()
     # The dashboard names a genre in its own words ("deep ocean & unknown earth").
@@ -320,12 +430,24 @@ def _suggested_subjects(channel: Channel, used: set[str]) -> list[str]:
     country = current_country(channel)
     if country:
         brief += f" All 15 must be from {country} (born there or best known as its citizens)."
+    if avoid:
+        recent = _recent_titles_text(channel)
+        raw = _script_json(
+            brief.replace("Name 15 ", "Name 25 ") + "\n"
+            "Give 25 names, and prefer specific, less obvious subjects over the most famous ones.\n"
+            f"Do not repeat any of these: {_used_text(used)}.\n"
+            + (f"The channel already has videos on these, so none of their subjects either: {recent[:3000]}.\n"
+               if recent else "")
+            + 'Return ONLY JSON: {"names": [str]}'
+        )
+        _SUGGESTED[channel.id] = _names_from(raw)
+        return _SUGGESTED[channel.id]
     raw = _script_json(
         brief + "\n"
-        f"Do not repeat any of these: {'; '.join(sorted(used))[:3000] or 'none'}.\n"
+        f"Do not repeat any of these: {_used_text(used)}.\n"
         'Return ONLY JSON: {"names": [str]}'
     )
-    return [str(name).strip() for name in raw.get("names") or [] if str(name).strip()]
+    return _names_from(raw)
 
 
 def next_article(channel: Channel, long_form: bool = False) -> Article:
@@ -357,17 +479,46 @@ def next_article(channel: Channel, long_form: bool = False) -> Article:
     # Each channel walks the list in its own order, and its long videos in
     # another, so a channel's Short and long video are not the same person.
     random.Random(f"{channel.id}:{long_form}").shuffle(names)
+    avoid = _avoids_covered(channel)
+
+    def fresh(pool: list[str]) -> list[str]:
+        # avoid_covered_subjects: a name already in one of the channel's titles
+        # is not looked up at all.
+        return [name for name in pool if name.lower() not in used
+                and not (avoid and _covered_recently(channel, name, long_form))]
+
+    names = fresh(names)
     for pool in (names, None):
         if pool is None:
             try:
-                pool = [name for name in _suggested_subjects(channel, used) if name.lower() not in used]
+                offered = _suggested_subjects(channel, used)
             except Exception as exc:
                 raise RuntimeError(f"No unused real subject left and none could be suggested ({exc})") from exc
-        for name in pool[:12]:
+            pool = fresh(offered)
+            if not pool and not avoid and _full_used_list():
+                # FULL_DO_NOT_REPEAT: asked twice more, the names it offered excluded too.
+                offered_before = {name.lower() for name in offered}
+                for _attempt in range(2):
+                    print(f"[verified_facts] {channel.id}: all {len(offered)} suggested subjects were used "
+                          "already; asking again")
+                    try:
+                        offered = _suggested_subjects(channel, used | offered_before)
+                    except Exception as exc:
+                        raise RuntimeError(f"No unused real subject left and none could be suggested ({exc})") from exc
+                    pool = [name for name in fresh(offered) if name.lower() not in offered_before]
+                    if pool:
+                        break
+                    offered_before |= {name.lower() for name in offered}
+            if avoid and not pool:
+                _SUGGESTED.pop(channel.id, None)  # all used up: a new list next time
+        for name in pool[:25 if avoid else 12]:
             try:
                 article = fetch_article(name, long_form, _documentary(channel, long_form))
             except Exception as exc:
                 print(f"[verified_facts] {channel.id}: skipping {name} ({exc})")
+                reason = str(exc).lower()
+                if avoid and ("no wikipedia article" in reason or "too short" in reason):
+                    mark_unusable(channel.id, long_form, name)
                 continue
             if article.title.lower() not in used:
                 return article
@@ -683,8 +834,19 @@ def write_next_lesson(channel: Channel, scenes: int, long_form: bool,
     # Words a person typed name the subject they want; that one is not swapped.
     asked_for = bool(text) and not _looks_like_instruction_title(text)
     error = "No verified script could be written"
-    for _attempt in range(1 if asked_for else 3):
+    avoid = _avoids_covered(channel) and not asked_for
+    failures, picks = 0, 0
+    while failures < (1 if asked_for else 3) and picks < (10 if avoid else 3):
+        picks += 1
         article = article_for_prompt(channel, text, long_form)
+        covered = _covered_recently(channel, article.title, long_form) if avoid else None
+        if covered:
+            # avoid_covered_subjects: not counted as a failure, the next person is taken.
+            print(f"[verified_facts] {channel.id}: {article.title} is already on the channel "
+                  f"('{covered[:60]}'); taking the next subject")
+            mark_unusable(channel.id, long_form, article.title)
+            continue
+        failures += 1
         try:
             return write_lesson(channel, article, scenes, long_form)
         except Exception as exc:

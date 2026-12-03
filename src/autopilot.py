@@ -36,13 +36,20 @@ COOLDOWN_DAYS = 30
 
 
 def _on(name: str) -> bool:
-    return os.getenv(name, "on").strip().lower() not in ("off", "false", "0", "no")
+    return (os.getenv(name) or "on").strip().lower() not in ("off", "false", "0", "no")
 
 
 def enabled(channel) -> dict:
+    """Which parts run on this channel.
+
+    AUTOPILOT unset / empty / on / all = everything (as before); off = nothing;
+    "seo" or "thumbnails" = only that part (the studio bot's opt-in values).
+    """
     skip = {c.strip() for c in os.getenv("AUTOPILOT_SKIP", "").split(",") if c.strip()}
+    mode = (os.getenv("AUTOPILOT") or "on").strip().lower()
     base = _on("AUTOPILOT") and channel.id not in skip
-    return {"seo": base and _on("AUTOPILOT_SEO"), "thumbnails": base and _on("AUTOPILOT_THUMBNAILS")}
+    return {"seo": base and mode != "thumbnails" and _on("AUTOPILOT_SEO"),
+            "thumbnails": base and mode != "seo" and _on("AUTOPILOT_THUMBNAILS")}
 
 
 def _conn() -> sqlite3.Connection:

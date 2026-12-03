@@ -19,6 +19,9 @@ concurrency:
 
 jobs:
   ack:
+    # TELEGRAM_ACK=off (repository variable): the job is skipped and uses no
+    # runner minutes, for a copy of the bot that does not want a run every 10 min.
+    if: ${{ vars.TELEGRAM_ACK != 'off' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

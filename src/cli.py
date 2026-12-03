@@ -18,7 +18,110 @@ def _bool(value: str) -> bool:
     return value.lower() in {"1", "true", "yes", "y"}
 
 
+def _env_on(name: str) -> bool:
+    import os
+
+    return os.getenv(name, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _more_needed(since: str) -> bool:
+    """True when a channel still lacks today's videos and this run made progress.
+
+    GitHub drops many scheduled runs, so a run that ends with channels still
+    short of today's Shorts can start the next one itself (the workflow's
+    REDISPATCH=on). Only after a run that saved at least one new video: a day
+    that cannot make progress (no topics, every channel stuck) stops the chain
+    instead of looping.
+    """
+    import sqlite3
+
+    from .config import settings
+    from .daily_runner import (_can_publish, long_day_today, long_videos_generated_today_count,
+                               short_videos_generated_today_count)
+
+    made = 0
+    if since and settings.db_path.exists():
+        conn = sqlite3.connect(settings.db_path, timeout=30)
+        try:
+            made = int(conn.execute("SELECT COUNT(*) FROM videos WHERE created_at >= ?", (since,)).fetchone()[0])
+        except sqlite3.OperationalError:
+            made = 0
+        finally:
+            conn.close()
+    short = []
+    for channel in load_channels():
+        if not _can_publish(channel):
+            continue
+        if short_videos_generated_today_count(channel.id) < channel.topics_per_day:
+            short.append(channel.id)
+        elif long_day_today(channel) and long_videos_generated_today_count(channel.id) < 1:
+            short.append(f"{channel.id} (long)")
+    print(f"[more-needed] made in this run: {made}; still missing today: {', '.join(short) or 'nothing'}")
+    return bool(short) and made > 0
+
+
+def _isolated_channel_batch(channel_id: str, count: int, upload: str) -> bool:
+    """Run one channel's Shorts in its own process with a time limit.
+
+    A channel that hangs is stopped and the next channel still gets its turn
+    (the studio bot: one channel stalled after every upload for a week and the
+    channels after it made nothing). What the stopped process already saved
+    stays. CHANNEL_TIMEOUT_MINUTES (per video) switches it on; unset or 0 =
+    off, and the caller runs the batch in this process as before.
+    """
+    import os
+    import subprocess
+    import sys
+
+    try:
+        per_video = float(os.getenv("CHANNEL_TIMEOUT_MINUTES", "0") or 0)
+    except ValueError:
+        per_video = 0
+    if per_video <= 0:
+        return False
+    limit = int((per_video * count + 10) * 60)
+    env = {**os.environ, "STACK_DUMP_SECONDS": str(max(60, limit - 90))}
+    command = [sys.executable, "-m", "src.cli", "daily", "--channel", channel_id,
+               "--count", str(count), "--upload", upload]
+    try:
+        subprocess.run(command, env=env, timeout=limit, check=False)
+    except subprocess.TimeoutExpired:
+        print(f"[{channel_id}] STOPPED after {limit // 60} minutes without finishing; "
+              "the stack dump above shows where it waited. Going on with the next channel.", flush=True)
+    return True
+
+
+def _stability_settings() -> None:
+    """Opt-in limits for hangs; nothing is set when the variables are unset.
+
+    NETWORK_TIMEOUT_SECONDS: every network read or write without its own
+    timeout gives up after this long (each chunk, not a whole upload), and the
+    usual retry follows. STACK_DUMP_SECONDS: a step still running after this
+    long prints where every thread waits, so a hang names its own line.
+    """
+    import os
+
+    try:
+        network = float(os.getenv("NETWORK_TIMEOUT_SECONDS", "0") or 0)
+    except ValueError:
+        network = 0
+    if network > 0:
+        import socket
+
+        socket.setdefaulttimeout(network)
+    try:
+        dump_after = int(float(os.getenv("STACK_DUMP_SECONDS", "0") or 0))
+    except ValueError:
+        dump_after = 0
+    if dump_after > 0:
+        import faulthandler
+        import sys
+
+        faulthandler.dump_traceback_later(dump_after, repeat=True, file=sys.stderr)
+
+
 def main() -> None:
+    _stability_settings()
     parser = argparse.ArgumentParser(description="Story YouTube Bot (multi-channel)")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -43,6 +146,9 @@ def main() -> None:
                            help="Videos per channel; blank = each channel's own topics_per_day.")
     daily_all.add_argument("--slot", default="all",
                            help="Build slot: all, auto (every slot that has started today), or 0-9.")
+
+    more = sub.add_parser("more-needed", help="Print 'yes' when another run should follow this one.")
+    more.add_argument("--since", default="", help="This run's start (UTC ISO time).")
 
     daily_long = sub.add_parser("daily-long-all", help="Create one ~5-minute video for every connected channel.")
     daily_long.add_argument("--upload", default="true", help="true or false")
@@ -88,6 +194,9 @@ def main() -> None:
     audit.add_argument("--channel", default="", help="Only this channel id (blank = all).")
     sub.add_parser("guardian", help="Channel Guardian: watch every channel, fix small things, ask about big ones.")
     sub.add_parser("telegram", help="Act on the owner's Telegram presses (Approve / Reject, /status).")
+    # The kids/stories bot's names for the same step (its workflow called telegram-poll).
+    sub.add_parser("telegram-poll", help="Same as telegram (the kids/stories bot's name for it).")
+    sub.add_parser("scorecard", help="Views at 24/72 h, YouTube Analytics per video, and the weekly scorecard.")
     sub.add_parser("autopilot", help="SEO and thumbnails on every channel by themselves (once a day).")
     qa_list = sub.add_parser("qa-list", help="Video QA reports: verdict, problems and what to fix.")
     qa_list.add_argument("--limit", default="20")
@@ -261,14 +370,22 @@ def main() -> None:
             print(f"[{channel.id}] {topic}: {status}")
         return
     elif args.command == "daily-all":
-        from .daily_runner import _can_publish, short_videos_generated_today_count
-        from .slots import channel_slot, describe, wanted_slots
+        from .daily_runner import _can_publish, hours_since_last_short, short_videos_generated_today_count
+        from .slots import channel_slot, describe, missed_late_slot, out_of_time, overdue_first, wanted_slots
 
         override = str(getattr(args, "count", "") or "").strip()
         slot = wanted_slots(args.slot)
         print(f"Build slot: {describe(slot)}")
-        for channel in load_channels():
+        # CATCH_UP_LATE_SLOTS=on: an automatic run before the first daytime slot
+        # also builds a channel whose late slot's run was lost (slots.missed_late_slot).
+        catch_up = _env_on("CATCH_UP_LATE_SLOTS") and str(args.slot).strip().lower() == "auto"
+        for channel in overdue_first(load_channels()):
             if slot is not None and channel_slot(channel) not in slot:
+                if not catch_up or not missed_late_slot(channel, hours_since_last_short(channel.id)):
+                    continue
+                print(f"[{channel.id}] catching up: its last slot's run was lost")
+            if out_of_time():
+                print(f"[{channel.id}] LEFT for the next run (this run is already long)")
                 continue
             if not _can_publish(channel):
                 # Rendering for a channel nobody signed in to only wastes the run.
@@ -280,15 +397,21 @@ def main() -> None:
             if missing <= 0:
                 print(f"[{channel.id}] SKIPPED today's {n} Short(s) already exist")
                 continue
-            print(f"=== Channel: {channel.name} ({missing} of {n} Shorts) ===")
-            for topic, status in run_daily_batch(count=missing, upload=_bool(args.upload), channel=channel):
-                print(f"[{channel.id}] {topic}: {status}")
+            print(f"=== Channel: {channel.name} ({missing} of {n} Shorts) ===", flush=True)
+            if not _isolated_channel_batch(channel.id, missing, str(args.upload)):
+                for topic, status in run_daily_batch(count=missing, upload=_bool(args.upload), channel=channel):
+                    print(f"[{channel.id}] {topic}: {status}")
+        return
+    elif args.command == "more-needed":
+        print("yes" if _more_needed(args.since) else "no")
         return
     elif args.command == "page-posts":
         from .page_posts import run_daily_posts
-        from .slots import wanted_slots
+        from .slots import due_slots, wanted_slots
 
-        slot = wanted_slots(args.slot)
+        # Picture posts go out at once (not scheduled): only the slots that
+        # have begun, never the ones built ahead (BUILD_AHEAD_SLOTS).
+        slot = due_slots() if str(args.slot).strip().lower() == "auto" else wanted_slots(args.slot)
         for channel_id, status in run_daily_posts(slot=slot, dry_run=_bool(args.dry_run)):
             print(f"[{channel_id}] {status}")
         return
@@ -396,10 +519,23 @@ def main() -> None:
         for note in guardian_run():
             print(note)
         return
-    elif args.command == "telegram":
+    elif args.command in ("telegram", "telegram-poll"):
         from .telegram_commands import process
         for note in process():
             print(note)
+        return
+    elif args.command == "scorecard":
+        from . import scorecard
+
+        print(f"views marked at 24/72 h: {scorecard.mark_views()}")
+        for message in scorecard.fetch_analytics():
+            print(message)
+        for card in scorecard.build():
+            week, base = card["week"], card["baseline"]
+            print(f"[{card['channel']}] this week {week['videos']} Shorts, median views {week['median_views']} "
+                  f"(28 days before: {base['median_views']}); hooks: "
+                  + (", ".join(f"{k} {v['videos']} videos median {v['median_views']}" for k, v in card["hooks"].items())
+                     or "none yet"))
         return
     elif args.command == "autopilot":
         from .autopilot import run_all

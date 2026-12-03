@@ -55,20 +55,33 @@ def gemini_keys() -> list[str]:
     return [k for i, k in enumerate(keys) if k and k not in keys[:i]]
 
 
+def model_for_key(model: str, key: str) -> str:
+    """The model to ask with this key: GEMINI_MODEL_2 for GEMINI_API_KEY_2 when set."""
+    if (settings.gemini_model_2 and key and key == settings.gemini_api_key_2
+            and key != settings.gemini_api_key):
+        return settings.gemini_model_2
+    return model
+
+
+def gemini_request(model: str, key: str, body: bytes) -> urllib.request.Request:
+    """A generateContent request; the key goes in the x-goog-api-key header,
+    which works for both key formats (AIza... and the newer AQ....) and keeps
+    the key out of URLs and error messages."""
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_for_key(model, key)}:generateContent"
+    return urllib.request.Request(url, data=body, headers={"Content-Type": "application/json",
+                                                           "x-goog-api-key": key})
+
+
 def _gemini(prompt: str, model: str | None = None, key: str | None = None) -> dict:
     key = key or settings.gemini_api_key
     if not key:
         raise RuntimeError("GEMINI_API_KEY not set in .env")
     model = model or settings.gemini_model
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{model}:generateContent?key={key}"
-    )
     body = json.dumps({
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {"responseMimeType": "application/json", "temperature": 1.0},
     }).encode("utf-8")
-    req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
+    req = gemini_request(model, key, body)
     for attempt in range(4):
         try:
             with urllib.request.urlopen(req, timeout=90) as resp:
@@ -205,8 +218,13 @@ def _script_json(prompt: str, prefer_models: list[str] | None = None) -> dict:
         # stronger model first; the usual order follows if it is unavailable.
         if prefer_models:
             models = list(dict.fromkeys([*prefer_models, *models]))
+        tried: set[tuple[str, str]] = set()
         for model in models:
             for number, key in enumerate(keys, start=1):
+                # GEMINI_MODEL_2 turns every model into one for key 2: ask it once.
+                if (model_for_key(model, key), key) in tried:
+                    continue
+                tried.add((model_for_key(model, key), key))
                 try:
                     return _gemini(prompt, model=model, key=key)
                 except Exception as exc:
@@ -292,7 +310,7 @@ def _recent_titles(channel: Channel) -> list[str]:
         print(f"[genre_topics] {channel.id}: could not read the saved scripts for the repeat check ({exc})")
     try:
         if settings.db_path.exists():
-            conn = sqlite3.connect(settings.db_path)
+            conn = sqlite3.connect(settings.db_path, timeout=30)
             try:
                 titles += [str(title or "") for (title,) in conn.execute(
                     "SELECT title FROM videos WHERE channel = ? AND title IS NOT NULL "
@@ -338,6 +356,29 @@ def already_exist_note(titles: list[str]) -> str:
     )
 
 
+# Fresh kids episodes go round the subjects parents search for (the owner's
+# request, 2026-11-12): Alphabet and Basic Science Shorts got 20-50 views,
+# invented little stories 0-2. (category, search words, what to teach)
+KIDS_SEARCH_SUBJECTS = (
+    ("Alphabet", "ABC Letters for Kids", "three letters of the alphabet in order, each with a word that starts with it"),
+    ("Numbers", "Counting for Kids", "counting real objects, up to 10"),
+    ("Shapes", "Learn Shapes for Kids", "three basic shapes and where we see them every day"),
+    ("Basic Science", "Science for Kids", "one simple science idea: the sun, the moon, rain, plants growing, floating and sinking, magnets or the seasons"),
+    ("Opposites", "Opposites for Kids", "three pairs of opposites such as big and small"),
+    ("Body Parts", "Body Parts for Kids", "three body parts and what they help us do"),
+    ("Weather", "Weather for Kids", "one kind of weather and what we wear for it"),
+    ("Fruits", "Fruits for Kids", "three fruits, their colours and tastes"),
+    ("Vehicles", "Vehicles for Kids", "three vehicles, where they go and the sounds they make"),
+    ("Planets", "Planets for Kids", "the sun and a few planets of our solar system"),
+    ("Days of the Week", "Days of the Week for Kids", "the seven days of the week in order"),
+    ("Good Habits", "Good Habits for Kids", "one healthy daily habit such as brushing teeth or washing hands"),
+)
+
+
+def _kids_subject(count_so_far: int) -> tuple[str, str, str]:
+    return KIDS_SEARCH_SUBJECTS[count_so_far % len(KIDS_SEARCH_SUBJECTS)]
+
+
 def _generate_one(channel: Channel, avoid_titles: list[str], scenes: int = SHORT_SCENES) -> dict:
     from .verified_facts import is_verified_channel, write_next_lesson
 
@@ -347,6 +388,7 @@ def _generate_one(channel: Channel, avoid_titles: list[str], scenes: int = SHORT
         return {"_key": key, **lesson}
     tone = getattr(channel, "tone", "") or GENRE_TONE.get(channel.genre, "engaging and well-paced")
     avoid = "; ".join(avoid_titles[-40:]) if avoid_titles else "none yet"
+    subject = ""
     schema = (
         f"Return ONLY JSON: {{\"title\": str, \"intro\": str, \"outro\": str, "
         f"\"scenes\": [{{\"label\": str, \"line\": str, {_speech_field(channel)}\"image_prompt\": str}}]}}.\n"
@@ -361,12 +403,16 @@ def _generate_one(channel: Channel, avoid_titles: list[str], scenes: int = SHORT
         # challenge with a pause before the answer, a little story, and no
         # brands or existing cartoon characters — using those on a kids channel
         # is a copyright strike waiting to happen.
+        # Fresh episodes go round the subjects parents search for (the
+        # kids/stories bot: Alphabet and Basic Science got the views).
+        subject, search, teach = _kids_subject(len(avoid_titles))
         prompt = (
             "You write short videos for a preschool learning YouTube channel "
             "(ages 2-6). Tone: cheerful, warm, completely safe.\n"
-            "Write ONE fresh episode teaching a single simple idea: a colour, a "
-            "number, a shape, an animal, an opposite, a daily habit, a season, a "
-            "feeling or a sound.\n"
+            f"Write ONE fresh episode teaching {teach}.\n"
+            f"The title is what a parent types into YouTube search: it starts with the "
+            f"subject in plain words and names what is taught, e.g. '{search}: ...' or "
+            "'Learn the Letters A, B, C'. No character names or made-up words in the title.\n"
             "Rules that matter:\n"
             "- Open with a CHALLENGE the child can act on within two seconds.\n"
             "- Do NOT answer your own question in the same sentence. Build a "
@@ -447,7 +493,9 @@ def _generate_one(channel: Channel, avoid_titles: list[str], scenes: int = SHORT
     return {
         "_key": key,
         "title": title,
-        "category": channel.genre.title(),
+        # A kids episode is filed under its search subject ("Shapes"), so its
+        # title gets the right search words (seo._kids_written_title).
+        "category": subject if channel.builtin else channel.genre.title(),
         "intro": raw.get("intro", ""),
         "outro": raw.get("outro", ""),
         "scenes": lesson_scenes,
@@ -910,17 +958,47 @@ def generate_genre_topics(channel: Channel, count: int = 5, scenes: int = SHORT_
     else:
         lessons = load_genre_lessons(channel)
     existing_titles = [v.get("title", "") for v in lessons.values()]
+    from .topic_similarity import enabled as avoids_covered
+
+    avoid = avoids_covered(channel)
+    recent: list[str] = []
+    if avoid:
+        # What is really on the channel, not only what the bank remembers: a
+        # run whose state was never saved left its videos out of the bank.
+        from .topic_similarity import recent_titles
+
+        try:
+            recent = recent_titles(channel)
+        except Exception as exc:
+            print(f"[genre_topics] {channel.id}: could not read recent titles ({exc})")
+        existing_titles += [t for t in recent[:60] if t not in existing_titles]
     added: list[str] = []
     path = channel.custom_lessons_path if channel.builtin else channel.lessons_path
     path.parent.mkdir(parents=True, exist_ok=True)
 
-    for _ in range(count):
+    # avoid_covered_subjects: a dropped script (a repeat, a person already in
+    # the bank) does not end the day: up to three tries per wanted script.
+    for _ in range(count * 3 if avoid else count):
+        if len(added) >= count:
+            break
         try:
             one = _generate_one(channel, existing_titles + added_titles(lessons, added), scenes=scenes)
         except Exception as e:
             print(f"[genre_topics] {channel.id}: generation failed ({e})")
             break
         key = one.pop("_key")
+        if recent:
+            from .topic_similarity import covered_by
+
+            earlier = covered_by(one.get("title"), recent)
+            if earlier:
+                print(f"[genre_topics] {channel.id}: '{one.get('title')}' repeats '{earlier}'; skipped")
+                existing_titles.append(str(one.get("title") or ""))
+                if one.get("source_title"):
+                    from .verified_facts import mark_unusable
+
+                    mark_unusable(channel.id, False, str(one["source_title"]))
+                continue
         source = str(one.get("source_title") or "").lower()
         if source and any(str(v.get("source_title") or "").lower() == source for v in lessons.values()):
             print(f"[genre_topics] {channel.id}: {one.get('source_title')} is already in the bank; skipped")

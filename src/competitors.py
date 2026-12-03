@@ -36,7 +36,7 @@ _STOP = {"the", "a", "an", "of", "in", "on", "to", "and", "or", "is", "are", "wa
 # ------------------------------------------------------------------ storage
 
 def _conn() -> sqlite3.Connection:
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     conn.row_factory = sqlite3.Row
     conn.execute(
         """CREATE TABLE IF NOT EXISTS competitor_channels (
@@ -238,7 +238,7 @@ def too_similar(ours: str, theirs: str) -> bool:
 
 def _our_titles(channel) -> list[str]:
     titles = []
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     try:
         titles += [r[0] for r in conn.execute(
             "SELECT title FROM videos WHERE channel = ? ORDER BY id DESC LIMIT 300", (channel.id,))]

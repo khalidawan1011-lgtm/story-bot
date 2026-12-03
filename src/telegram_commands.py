@@ -47,7 +47,7 @@ def status_text() -> str:
     today = datetime.now(timezone.utc).date().isoformat()
     if not settings.db_path.exists():
         return "No videos yet."
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     try:
         rows = conn.execute(
             """SELECT channel, SUM(status IN ('uploaded','scheduled') AND substr(created_at,1,10) = ?),

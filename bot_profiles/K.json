@@ -1,0 +1,132 @@
+{
+  "bot": "K",
+  "description": "The kids/stories bot (kids_learning_youtube_bot): kids, crime, love, horror, motivation, trending, kitchen_novice, world_valor_chronicles, snugglemoon_stories, ain_news_alert.",
+  "repository_variables": {
+    "GROWTH": "off",
+    "STATUS_PAGE_MODE": "pages",
+    "KAGGLE": "on",
+    "BUILD_AHEAD_SLOTS": "9",
+    "RUN_BUDGET_MINUTES": "240",
+    "NIGHT_RUNS_BUILD_LAST_SLOT": "on",
+    "FULL_DO_NOT_REPEAT": "on",
+    "REFRESH_VIEWS": "on",
+    "SCORECARD": "on",
+    "TELEGRAM_ACK": "off"
+  },
+  "env_lines": {
+    "STOCK_VIDEO_CHANNELS": "all,snugglemoon_stories",
+    "THUMBNAIL_LOGO": "all"
+  },
+  "channels_json_additions": {
+    "kids": {
+      "release_shorts": [
+        "08:00",
+        "16:00",
+        "19:30"
+      ],
+      "release_long": [
+        "12:00"
+      ]
+    },
+    "crime": {
+      "release_shorts": [
+        "12:00",
+        "15:00",
+        "18:00",
+        "21:00"
+      ],
+      "release_long": [
+        "19:30"
+      ]
+    },
+    "love": {
+      "release_shorts": [
+        "09:00",
+        "12:00",
+        "18:00"
+      ],
+      "release_long": [
+        "15:00"
+      ]
+    },
+    "horror": {
+      "release_shorts": [
+        "09:00",
+        "12:00",
+        "18:00"
+      ],
+      "release_long": [
+        "15:00"
+      ]
+    },
+    "motivation": {
+      "release_shorts": [
+        "09:00",
+        "12:00",
+        "18:00"
+      ],
+      "release_long": [
+        "15:00"
+      ]
+    },
+    "trending": {
+      "release_shorts": [
+        "07:00",
+        "13:00",
+        "17:00"
+      ],
+      "release_long": [
+        "12:00"
+      ]
+    },
+    "kitchen_novice": {
+      "release_shorts": [
+        "09:00",
+        "12:00",
+        "18:00"
+      ],
+      "release_long": [
+        "15:00"
+      ]
+    },
+    "world_valor_chronicles": {
+      "release_shorts": [
+        "10:00",
+        "13:00",
+        "16:00",
+        "19:00"
+      ],
+      "release_long": [
+        "14:30"
+      ]
+    },
+    "snugglemoon_stories": {
+      "release_shorts": [
+        "18:30",
+        "20:00",
+        "21:30"
+      ],
+      "release_long": [
+        "19:00"
+      ]
+    },
+    "ain_news_alert": {
+      "release_shorts": [
+        "08:30",
+        "14:30",
+        "18:30"
+      ],
+      "release_long": [
+        "11:00"
+      ],
+      "ain_thumbnail": true
+    }
+  },
+  "notes": [
+    "Release times are US Eastern. They are the times this bot used until now (its own genre table), except ain_news_alert: its own times from the owner's decision of 2026-12-03 (no longer shared with trending).",
+    "ain_thumbnail keeps the Ain The Explainer card on ain_news_alert (the framed news card stays its fallback).",
+    "STOCK_VIDEO_CHANNELS: snugglemoon_stories is a cartoon channel and keeps its stock clips only when it is named here.",
+    "THUMBNAIL_LOGO=all: the logo on the plain cards too, as this bot did.",
+    "BUILD_AHEAD_SLOTS / RUN_BUDGET_MINUTES / NIGHT_RUNS_BUILD_LAST_SLOT / FULL_DO_NOT_REPEAT were built into this bot's code; in the shared code they are switches."
+  ]
+}

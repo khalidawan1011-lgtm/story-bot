@@ -164,6 +164,25 @@ def _topic_thumbnail(lesson, channel, run_dir: Path, fallback: Path | None,
         return for_lesson(lesson, run_dir, content_type, channel)
     if style not in ("space", "earth", "money", "ocean"):
         return None
+    # A channel with a design spec of its own (data/brand/<id>/thumbnail_spec.json,
+    # the studio bot's cosmic headline and earth poster); any failure falls
+    # back to the style's usual card below. No spec file = as before.
+    try:
+        from .cinematic_thumbnail import load_spec
+
+        spec = load_spec(str(getattr(channel, "id", "") or ""))
+        designs = {"cosmic_headline": "cosmic_thumbnail", "earth_poster": "earth_poster_thumbnail"}
+        if spec and spec.get("design") in designs:
+            import importlib
+
+            from .thumbnails import manual_thumbnail_for
+
+            if not manual_thumbnail_for(lesson):
+                module = importlib.import_module(f".{designs[spec['design']]}", __package__)
+                return module.compose(lesson.title, run_dir / "thumbnail.jpg", channel,
+                                      vertical=content_type == "short")
+    except Exception as exc:
+        print(f"[thumbnail] designed card failed, using the usual {style} card: {exc}")
     try:
         from .genre_topics import _script_json
         from .page_posts import real_photo
@@ -267,6 +286,12 @@ def _real_subject_thumbnail(lesson, channel, run_dir: Path, content_type: str) -
             print(f"[thumbnail] no free photo of {subject}; plain title card")
             return compose_thumbnail(lesson, None, run_dir / "thumbnail.jpg", channel, content_type)
         print(f"[thumbnail] real photo of {subject}. {found[1]}")
+        from .thumbnails import kids_bot_style
+
+        if kids_bot_style(channel):
+            # The kids/stories bot's layouts (crime case file, history poster)
+            # take the photo themselves, not this bot's true-story card.
+            return compose_thumbnail(lesson, found[0], run_dir / "thumbnail.jpg", channel, content_type)
         try:
             from .story_thumbnail import compose_story_thumbnail
 
@@ -333,6 +358,27 @@ class QualityFailed(RuntimeError):
         self.job_id, self.run_dir = job_id, Path(run_dir)
 
 
+EARLY_CALL = "If stories like this move you, subscribe so you never miss one."
+
+
+def _with_early_call(lesson: Lesson, channel) -> Lesson:
+    """A short subscribe line at the end of scene 2, about 10-15 seconds in, for a
+    channel with `early_subscribe_call` (the kids/stories bot's World Valor).
+    Scene 1, the hook, is left alone; never on made-for-kids channels."""
+    import dataclasses
+
+    if (not getattr(channel, "early_subscribe_call", False) or getattr(channel, "made_for_kids", False)
+            or len(lesson.scenes) < 3):
+        return lesson
+    second = lesson.scenes[1]
+    if EARLY_CALL in second.line:
+        return lesson
+    speech = f"{second.speech} {EARLY_CALL}" if second.speech else ""
+    scenes = [lesson.scenes[0], dataclasses.replace(second, line=f"{second.line} {EARLY_CALL}", speech=speech),
+              *lesson.scenes[2:]]
+    return dataclasses.replace(lesson, scenes=scenes)
+
+
 def run_pipeline(
     lesson: Lesson, upload: bool = False, channel=None, content_type: str = "short",
     queue: bool | None = None, resume_run_dir: Path | None = None,
@@ -361,7 +407,7 @@ def run_pipeline(
         try:
             import sqlite3
 
-            with sqlite3.connect(settings.db_path) as conn:
+            with sqlite3.connect(settings.db_path, timeout=30) as conn:
                 conn.execute("UPDATE videos SET error = COALESCE(error, '') || ? WHERE job_id = ? "
                              "AND status = 'quality_failed'",
                              (f" | Fixed automatically ({how}): new copy {assets.job_id}", failed.job_id))
@@ -436,6 +482,7 @@ def _run_pipeline_once(
     if content_type == "short" and _needs_interactive_rewrite(lesson, channel):
         lesson = _interactive_kids_lesson(lesson)
     lesson = _with_end_call(lesson, channel)
+    lesson = _with_early_call(lesson, channel)
     run_dir = Path(resume_run_dir).resolve() if resume_run_dir else settings.runs_dir / datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     job_id = run_dir.name
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -478,11 +525,21 @@ def _run_pipeline_once(
             scene_marks.append(marks)
         full_voice = run_dir / "voice.mp3"
         audio_path = full_voice if full_voice.exists() and full_voice.stat().st_size > 10_000 else generate_voice(lesson.spoken_narration, full_voice, voice=voice, **prosody)
+        # A channel with anchor_lipsync (and Kaggle keys): Kaggle lip-syncs the
+        # news anchor while the video renders (anchor_lipsync.py). None otherwise.
+        from .anchor_lipsync import finish_anchor_job, start_anchor_job
+
+        anchor_job = start_anchor_job(channel, run_dir, scene_audio_paths, content_type)
         video_path = render_video(
             lesson, audio_path, run_dir / "video.mp4", run_dir,
             scene_audio_paths=scene_audio_paths, channel=channel,
             scene_marks=scene_marks, content_type=content_type,
         )
+        if anchor_job:
+            try:
+                video_path = finish_anchor_job(anchor_job, video_path, run_dir, lesson, scene_audio_paths)
+            except Exception as exc:
+                print(f"[anchor] left out of this video: {exc}")
         from .presenter import add_presenter, presenter_enabled
 
         if presenter_enabled(channel):

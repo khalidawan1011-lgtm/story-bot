@@ -85,6 +85,44 @@ class Channel:
     # No clip with people in it: on a prehistory channel any passer-by on
     # screen reads as the Neanderthal the narrator is talking about.
     clips_without_people: bool = False
+    # What every clip must look like it belongs to ("space and astronomy"): the
+    # frame check rejects footage of an unrelated setting even when it shares a
+    # word with the line ("spectra" brought an operating room into a quasar
+    # Short). Empty = no subject check (clip_sources.clip_guard).
+    clip_subject: str = ""
+    # Settings never shown, matched against a clip's title and tags before download.
+    clip_off_topic: tuple = ()
+    # Generic stock (Pexels, Pixabay, Coverr) only after the frame check said
+    # yes; when Gemini cannot check, the scene shows its own picture instead.
+    clip_check_required: bool = False
+    # Last-resort NASA searches when nothing fits a line ("spiral galaxy").
+    clip_fallback_queries: tuple = ()
+    # The music's mood (music_moods.MOODS: "ambient", "calm", "epic" ...);
+    # empty = chosen from the genre, tone and script as before.
+    music_mood: str = ""
+    # Boolean thumbnail looks from the kids/stories bot, dispatched before
+    # thumbnail_style (they are NOT topic-channel styles): the biography poster
+    # (history_poster_thumbnail.py), World Trending, Crime Chronicles, Daily
+    # Motivation and the SnuggleMoon bedtime look. All off = unchanged.
+    story_thumbnail: bool = False
+    trend_thumbnail: bool = False
+    crime_thumbnail: bool = False
+    motivation_thumbnail: bool = False
+    sleep_thumbnail: bool = False
+    # The lip-synced news anchor on a few scenes of each long video, made on
+    # Kaggle (anchor_lipsync.py).
+    anchor_lipsync: bool = False
+    # A short subscribe line at the end of scene 2 (about 10-15 seconds in), as
+    # well as the closing call.
+    early_subscribe_call: bool = False
+    # This channel's own daily release times ("HH:MM", US Eastern). Set, they
+    # win over schedule.RELEASE_BY_CHANNEL and the genre table; empty keeps those.
+    release_shorts: tuple = ()
+    release_long: tuple = ()
+    # The growth jobs (comment replies, repurposing, winners, community
+    # drafts ...; growth.py) act on this channel. The GROWTH=off setting turns
+    # them off for every channel.
+    growth: bool = True
     # Added at the end of every video description ("Educational content only...").
     description_footer: str = ""
     # Music level for this channel (0 = BACKGROUND_MUSIC_VOLUME). A louder one

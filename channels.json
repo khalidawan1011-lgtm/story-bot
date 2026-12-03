@@ -202,7 +202,11 @@
         "The Rise and Fall of the Soviet Union Visualized on a Map"
       ],
       "topic": "History explained on animated satellite maps: empires, wars, borders, and why countries look the way they do",
-      "long_days": [],
+      "long_days": [
+        "Tue",
+        "Thu",
+        "Sat"
+      ],
       "created_by": "factory",
       "created_at": "2026-12-02T22:55:35",
       "thumbnail_style": "map",

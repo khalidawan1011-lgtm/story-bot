@@ -237,6 +237,14 @@ def thumbnail_for(channel, video: dict) -> Path:
     from .thumbnail_check import ThumbnailNotReady, check_thumbnail
     from .thumbnails import create_thumbnail
 
+    try:
+        from .ab_thumbnails import active_test_card
+
+        testing = active_test_card(video["id"])
+        if testing is not None:
+            return testing  # a thumbnail A/B test decides which card is up
+    except Exception:
+        pass
     content_type = "short" if video.get("short") else "long"
     row = _bot_row(video["id"])
     if row is not None:
@@ -297,6 +305,13 @@ def _own_card_off_style(channel, video_id: str) -> str:
 
     if str(getattr(channel, "thumbnail_style", "") or "") not in DESIGNED_STYLES:
         return ""
+    try:
+        from .ab_thumbnails import active_test_card
+
+        if active_test_card(video_id) is not None:
+            return ""
+    except Exception:
+        pass
     row = _bot_row(video_id)
     if row is None:
         return ""

@@ -144,6 +144,10 @@ def main() -> None:
     )
     imgtest.add_argument("--channel", default="kids", help="Channel id")
 
+    growth = sub.add_parser("growth", help="Growth jobs: breaking news, winners, series, A/B, comments, "
+                                           "community drafts, retention, monetization.")
+    growth.add_argument("--phase", choices=("before", "after"), required=True)
+
     sub.add_parser(
         "quota-status",
         help="Show which Cloud project each channel uploads through, and today's usage.",
@@ -381,6 +385,11 @@ def main() -> None:
             used = f" -> ours: {v['our_title']}" if v["our_title"] else (" (reserved)" if v["used_at"] else "")
             print(f"  {v['ratio']:>5.1f}x  {v['views']:>9,} views  {'Short' if v['short'] else 'long '}  "
                   f"[{v['competitor_name']}] {v['title'][:70]}{used}")
+        return
+    elif args.command == "growth":
+        from . import growth as growth_jobs
+        for note in (growth_jobs.before() if args.phase == "before" else growth_jobs.after()):
+            print(note)
         return
     elif args.command == "guardian":
         from .guardian import run as guardian_run

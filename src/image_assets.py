@@ -30,6 +30,7 @@ MIN_GOOD_IMAGE_BYTES = 130_000
 _PROVIDER_PAUSED_UNTIL: dict[str, float] = {}
 _POLLINATIONS_SEMAPHORE = threading.Semaphore(1)
 _POLLINATIONS_MIN_BYTES = 30_000
+_POLLINATIONS_RETRY_SECONDS = 6
 
 
 def _provider_available(name: str) -> bool:
@@ -1329,14 +1330,22 @@ def generate_fresh_image(
             errors.append(f"Cloudflare: {exc}")
             _pause_provider("cloudflare", seconds=120)
     if pollinations_image_ready() and _provider_available("pollinations"):
-        try:
-            return generate_pollinations_scene_image(
-                scene, output_path, channel, fresh=True, attempts=5,
-                landscape=landscape,
-            )
-        except Exception as exc:
-            errors.append(f"Pollinations: {exc}")
-            _pause_provider("pollinations", seconds=90)
+        # A broken or rate-limited answer is often gone a few seconds later, so
+        # one more short try comes before moving on to the next source.
+        for retry in range(2):
+            try:
+                return generate_pollinations_scene_image(
+                    scene, output_path, channel, fresh=True,
+                    attempts=5 if retry == 0 else 2, landscape=landscape,
+                )
+            except Exception as exc:
+                if retry == 0:
+                    print(f"[visuals] Pollinations failed for '{scene.label}' ({exc}); "
+                          f"retrying once in {_POLLINATIONS_RETRY_SECONDS}s")
+                    time.sleep(_POLLINATIONS_RETRY_SECONDS)
+                    continue
+                errors.append(f"Pollinations: {exc}")
+                _pause_provider("pollinations", seconds=90)
     # Pexels is the reliable stock source when both AI providers are down.
     # Openverse/Wikimedia are searched afterwards because they return far fewer
     # usable, on-topic photos.

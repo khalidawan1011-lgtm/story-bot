@@ -142,6 +142,14 @@ jobs:
       - name: Show what each channel is allowed to upload today
         run: python -m src.cli quota-status
 
+      # Fresh niche news jumps the line; Shorts that beat the channel's usual
+      # views earn a long video and a Part 2 (src/breaking.py, src/winners.py).
+      - name: Breaking news and winning Shorts
+        if: ${{ env.UPLOAD != 'false' }}
+        continue-on-error: true
+        timeout-minutes: 10
+        run: python -m src.cli growth --phase before
+
       # The long video first: it matters most, and it is then never squeezed
       # out by the Shorts if a run gets long or the upload budget runs low.
       # Each makes only what this slot's channels are still missing today.
@@ -205,6 +213,16 @@ jobs:
         env:
           CLOUDFLARE_OFF: "1"
         run: python -m src.cli autopilot
+
+      # Series playlists, Short<->long links, thumbnail A/B tests, comment
+      # replies, Community post drafts, retention lessons, monetization progress.
+      - name: Growth jobs
+        if: ${{ always() && env.UPLOAD != 'false' }}
+        continue-on-error: true
+        timeout-minutes: 20
+        env:
+          CLOUDFLARE_OFF: "1"
+        run: python -m src.cli growth --phase after
 
       # Channel Guardian: looks at runs, videos, thumbnails, analytics, comments
       # and competitors; fixes small things, asks on the phone about big ones.

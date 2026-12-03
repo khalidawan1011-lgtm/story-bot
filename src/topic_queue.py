@@ -138,7 +138,8 @@ def take(channel, kind: str) -> dict | None:
     """The first waiting topic of this kind for the channel. It counts as used once
     its script is written (record_used); a script that fails leaves it in line."""
     done = used()
-    for item in load():
+    # Fresh news (breaking.py) goes first: it is worth most in its first hours.
+    for item in sorted(load(), key=lambda i: i.get("source") not in ("breaking", "anniversary")):
         if item.get("channel") != channel.id or item["id"] in done or item["id"] in _TAKEN:
             continue
         if item.get("kind", "any") not in ("any", kind):
@@ -170,6 +171,21 @@ def brief(item: dict) -> str:
         from .competitors import inspiration_brief
 
         return inspiration_brief({"title": item["from_title"], "ratio": float(item.get("ratio") or 1)})
+    if item.get("source") == "breaking":
+        return (f"\nMAKE THIS SHORT ABOUT TODAY'S NEWS: {item['title']}.\n"
+                f"The news, as reported: {item.get('from_title', '')}\n"
+                "State only what the news says plus well-established background facts; never invent numbers, "
+                "names, quotes or details. Say it is new (\"scientists just...\", \"this week...\").\n")
+    if item.get("source") == "repurpose":
+        return (f"\nMAKE THIS SHORT ({item['title']}) from one part of our long video "
+                f"\"{item.get('from_title', '')}\". The part and its hook: {item.get('hook', '')}\n"
+                "Use only the facts in that part. The Short must make sense on its own: give the context in the "
+                "first line, tell the whole part with its payoff, and in the last line say the full story is in "
+                "the long video on the channel.\n")
+    if item.get("source") == "anniversary":
+        return (f"\nMAKE THIS SHORT ABOUT A HISTORICAL EVENT WHOSE ANNIVERSARY IS IN A FEW DAYS: {item['title']}.\n"
+                f"{item.get('hook', '')}\n"
+                "Mention the date and how many years ago it was in the opening. Only well-established facts.\n")
     who = "the channel's SEO analysis chose it" if item.get("source") == "seo" else "the channel owner chose it"
     text = f"\nMAKE THIS VIDEO ABOUT ({who}): {item['title']}.\n"
     if item.get("hook"):

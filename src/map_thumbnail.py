@@ -23,8 +23,9 @@ YELLOW = (255, 210, 63)
 
 
 def clean_frame(run_dir: Path, seconds: float, out: Path) -> Path:
-    """A frame of the map with no captions, title or year (remotion still)."""
-    from .map_video import REMOTION_DIR
+    """A frame of the map with no captions, title or year (remotion still):
+    the 1920x1080 MapStoryWide for a long video (props "wide"), else the Short."""
+    from .map_video import REMOTION_DIR, composition
 
     run_dir = Path(run_dir).resolve()
     props = json.loads((run_dir / "props.json").read_text(encoding="utf-8"))
@@ -32,7 +33,8 @@ def clean_frame(run_dir: Path, seconds: float, out: Path) -> Path:
     clean_props = run_dir / "props_clean.json"
     clean_props.write_text(json.dumps(props), encoding="utf-8")
     png = run_dir / "thumb_frame.png"
-    subprocess.run([shutil.which("npx"), "remotion", "still", "src/map/index.ts", "MapStory", str(png),
+    subprocess.run([shutil.which("npx"), "remotion", "still", "src/map/index.ts",
+                    composition(bool(props.get("wide"))), str(png),
                     f"--frame={int(seconds * 30)}", f"--props={clean_props}",
                     f"--public-dir={run_dir / 'public'}", "--log=error"],
                    cwd=REMOTION_DIR, check=True, timeout=600)
@@ -153,12 +155,15 @@ def compose(title: str, frame: Path, out: Path, vertical: bool = True, channel_i
 
 
 def for_lesson(lesson, run_dir: Path, content_type: str = "short", channel=None) -> Path | None:
-    """The map channel's card for a finished map video (pipeline._topic_thumbnail)."""
+    """The map channel's card for a finished map video (pipeline._topic_thumbnail).
+    A long video (content_type "long") gets a 1280x720 card from a clean frame of
+    its own 16:9 render."""
     run_dir = Path(run_dir)
     try:
         story = json.loads((run_dir / "story.json").read_text(encoding="utf-8"))
+        vertical = content_type == "short" and not story.get("wide")
         frame = clean_frame(run_dir, story["seconds"] * 0.66, run_dir / "thumb_frame.jpg")
-        return compose(lesson.title, frame, run_dir / "thumbnail.jpg", vertical=content_type == "short",
+        return compose(lesson.title, frame, run_dir / "thumbnail.jpg", vertical=vertical,
                        channel_id=str(getattr(channel, "id", "") or ""))
     except Exception as exc:
         print(f"[map thumbnail] not made: {exc}")

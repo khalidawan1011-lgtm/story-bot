@@ -556,9 +556,13 @@ def _render_scene(scene: Scene, duration: float, output_path: Path, run_dir: Pat
 
         image_path = reused_image(scene, reuse_from)
     if not image_path:
+        try:
+            scene_number = int(output_path.stem.rsplit("_", 1)[-1])
+        except ValueError:
+            scene_number = None
         image_path = resolve_scene_image(
             scene, run_dir, channel, require_real_image=True,
-            landscape=content_type == "long",
+            landscape=content_type == "long", scene_number=scene_number,
         )
     if not image_path or not image_path.exists():
         raise RuntimeError(f"Scene image missing for {scene.label}")

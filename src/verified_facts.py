@@ -339,7 +339,12 @@ def next_article(channel: Channel, long_form: bool = False) -> Article:
     queued = topic_queue.take(channel, kind)
     if queued:
         try:
-            article = fetch_article(queued["title"], long_form, _documentary(channel, long_form))
+            try:
+                article = fetch_article(queued["title"], long_form, _documentary(channel, long_form))
+            except Exception:
+                # SEO picks and news are catchy titles, not article names: search for the subject.
+                article = search_article(queued.get("wiki") or queued["title"], long_form,
+                                         _documentary(channel, long_form))
             topic_queue.record_used(queued["id"], channel.id, kind, article.title)
             print(f"[topic-queue] {channel.id}: next {kind} from the line: {article.title}")
             return article

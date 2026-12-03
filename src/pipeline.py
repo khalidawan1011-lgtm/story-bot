@@ -456,9 +456,9 @@ def _run_pipeline_once(
     if map_channel:
         # The map channel (map_video.py): its own script, map animation, voice
         # and music; everything after this (thumbnail, SEO, QA, upload) is shared.
-        if content_type != "short":
-            raise RuntimeError("the map channel makes Shorts only")
-        lesson, video_path, audio_path, scene_audio_paths = build_for_pipeline(lesson, channel, run_dir)
+        # A long video is an 8-10 minute 16:9 documentary in chapters (MapStoryWide).
+        lesson, video_path, audio_path, scene_audio_paths = build_for_pipeline(
+            lesson, channel, run_dir, content_type=content_type)
     else:
         scene_audio_paths = []
         scene_marks: list = []
@@ -545,6 +545,15 @@ def _run_pipeline_once(
     except ThumbnailNotReady as exc:
         thumbnail_problem = str(exc)
         print(f"[thumbnail] not ready: {thumbnail_problem}")
+    ab_variant = None
+    if content_type == "long" and thumbnail_problem is None:
+        # A second card for the thumbnail A/B test (ab_thumbnails.py); never blocks the video.
+        try:
+            from .ab_thumbnails import prepare_variant
+
+            ab_variant = prepare_variant(lesson, channel, run_dir, thumbnail_path, content_type="long")
+        except Exception as exc:
+            print(f"[ab] no B thumbnail: {exc}")
     metadata = build_metadata(lesson, channel, content_type=content_type, run_dir=run_dir)
     _append_image_credits(metadata, run_dir)
     from .end_screen import watch_next_block
@@ -600,8 +609,36 @@ def _run_pipeline_once(
         quality_report = {**quality_report, "passed": False,
                           "issues": [*quality_report.get("issues", []), summary_line(qa)]}
 
+    try:
+        from .learning import record_visuals
+
+        record_visuals(run_dir, job_id, channel_id)
+    except Exception as exc:
+        print(f"[learning] visuals not recorded: {exc}")
+    # YouTube Partner Program check (policy_check.py): templated or misleading
+    # videos are what gets a channel refused, so the serious cases wait for a person.
+    policy_hold = False
+    if channel is not None:
+        try:
+            from .policy_check import check_video
+
+            policy = check_video(lesson, channel, content_type, run_dir=run_dir, metadata=metadata,
+                                 thumbnail_path=thumbnail_path, narration_seconds=narration_seconds, job_id=job_id)
+            metadata["contains_synthetic_media"] = policy["contains_synthetic_media"]
+            serious = [r for r in policy["reasons"] if r["level"] == "block"
+                       or r["code"] in ("fiction_as_fact", "misleading_title", "similar_script")]
+            print(f"[policy] {policy['verdict']}: "
+                  + "; ".join(r["text"] for r in policy["reasons"] if r["level"] != "note")[:300])
+            if policy["verdict"] == "block":
+                quality_report = {**quality_report, "passed": False, "issues": [
+                    *quality_report.get("issues", []),
+                    "Policy: " + "; ".join(r["text"] for r in policy["reasons"] if r["level"] == "block")]}
+            policy_hold = bool(serious) and policy["verdict"] != "block"
+        except Exception as exc:
+            print(f"[policy] check skipped: {exc}")
+
     approval_required = upload and quality_report["passed"] and (
-        qa.verdict == "review" or (not is_daily and approval_mode_enabled(channel_id)))
+        qa.verdict == "review" or policy_hold or (not is_daily and approval_mode_enabled(channel_id)))
     # There is no timed upload queue: a rendered video uploads straight away,
     # limited only by this channel's own daily budget. YouTube then keeps it
     # private until its scheduled publish time. The `queue` argument is kept so
@@ -696,6 +733,14 @@ def _run_pipeline_once(
                                               if thumbnail_required() else True),
                         )
                         status = "scheduled" if publish_at else "uploaded"
+                        if content_type == "long" and video_url and "v=" in video_url:
+                            try:
+                                from .ab_thumbnails import start as ab_start
+
+                                print("[ab]", ab_start(video_url.split("v=", 1)[1].split("&", 1)[0], channel_id,
+                                                       thumbnail_path, ab_variant, account_id))
+                            except Exception as exc:
+                                print(f"[ab] test not started: {exc}")
                         if not thumbnail_upload_allowed(channel_id):
                             from .pending_uploads import enable_thumbnail_upload
 

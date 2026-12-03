@@ -234,6 +234,29 @@ def script_rules(channel) -> str:
         story += FINANCE_RULES
     if "future" in genre:
         story += FUTURE_RULES
+    if not getattr(channel, "builtin", False):
+        # What this channel's own retention curves taught (retention.py).
+        try:
+            from .retention import prompt_note
+
+            story += prompt_note(channel, "short") or ""
+        except Exception:
+            pass
+        # Which hooks and lengths worked on this channel (learning.py, F057/F059);
+        # "" unless each compared group has enough videos.
+        try:
+            from .learning import prompt_note as learning_note
+
+            story += learning_note(channel, "short") or ""
+        except Exception:
+            pass
+        # What to vary so the channel does not look template-made (policy_check.py, F094).
+        try:
+            from .policy_check import prompt_note as policy_note
+
+            story += policy_note(getattr(channel, "id", "")) or ""
+        except Exception:
+            pass
     if not is_urdu(channel):
         return story
     return story + (

@@ -740,7 +740,8 @@ def generate_from_prompt(
 
     if is_verified_channel(channel):
         key, lesson = write_next_lesson(channel, scenes, long_form, user_prompt=user_prompt)
-        return _save_custom_lesson(channel, f"long_{key}" if long_form else key, lesson)
+        key = f"long_{key}" if long_form else key
+        return _save_custom_lesson(channel, key, _reviewed(channel, lesson, long_form, key))
     raw: dict = {}
     clash: str | None = None
     clashes: list[str] = []
@@ -772,7 +773,7 @@ def generate_from_prompt(
     key, lesson = _build_lesson(channel, raw, fallback_title=user_prompt[:60])
     if long_form:
         key = f"long_{key}"
-    return _save_custom_lesson(channel, key, lesson)
+    return _save_custom_lesson(channel, key, _reviewed(channel, lesson, long_form, key))
 
 
 def _draft_script(channel: Channel, user_prompt: str, scenes: int, long_form: bool,
@@ -860,6 +861,17 @@ def _draft_script(channel: Channel, user_prompt: str, scenes: int, long_form: bo
     return raw
 
 
+def _reviewed(channel: Channel, lesson: dict, long_form: bool, key: str) -> dict:
+    """F022/F025: repetition fix + fact check before the script is saved; never stops a video."""
+    try:
+        from .script_review import review_lesson_dict
+
+        return review_lesson_dict(channel, lesson, long_form=long_form, topic_key=key)
+    except Exception as exc:
+        print(f"[script_review] {channel.id}: review skipped ({exc})")
+        return lesson
+
+
 def _save_custom_lesson(channel: Channel, key: str, lesson: dict) -> str:
     """Add a written script to the channel's custom bank; returns its final key."""
     path = channel.custom_lessons_path
@@ -915,6 +927,7 @@ def generate_genre_topics(channel: Channel, count: int = 5, scenes: int = SHORT_
             continue
         if key in lessons:
             key = f"{key}_{len(lessons) + 1}"
+        one = _reviewed(channel, one, scenes > 2 * SHORT_SCENES, key)
         lessons[key] = one
         existing_titles.append(one["title"])
         added.append(key)

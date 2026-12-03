@@ -186,6 +186,19 @@ def upload_video(video_path: Path, thumbnail_path: Path, metadata: dict[str, obj
             print("[upload] this YouTube login cannot change privacy; uploading scheduled. "
                   "Reconnect the channel on the dashboard to keep videos private until their thumbnail is on.")
 
+    # AI disclosure (policy_check.py, F094): realistic AI-made scenes are marked
+    # "altered or synthetic content". Never stops an upload.
+    synthetic = None
+    try:
+        from .policy_check import contains_synthetic_media
+
+        synthetic = contains_synthetic_media(channel, video_path, metadata)
+        if synthetic is not None:
+            status_body = {**status_body, "containsSyntheticMedia": bool(synthetic)}
+            final_status = {**final_status, "containsSyntheticMedia": bool(synthetic)}
+    except Exception as exc:
+        print(f"[upload] AI disclosure not decided: {exc}")
+
     youtube = _youtube(client_secret_file, token_file)
     request = youtube.videos().insert(
         part="snippet,status",
@@ -215,6 +228,13 @@ def upload_video(video_path: Path, thumbnail_path: Path, metadata: dict[str, obj
     video_id = response["id"]
     video_url = f"https://www.youtube.com/watch?v={video_id}"
     remember_uploaded_title(token_file, str(metadata["title"]), video_url)
+    if synthetic is not None:
+        try:
+            from .policy_check import remember_disclosure
+
+            remember_disclosure(video_url, channel, bool(synthetic))
+        except Exception:
+            pass
     # Saved before the thumbnail is set: if setting it fails, the later check
     # still knows which card belongs on this video and puts it on.
     try:
@@ -372,6 +392,15 @@ def release_video(video_url: str, channel, publish_at: str | datetime | None) ->
     else:
         when = None
         status["privacyStatus"] = channel.privacy
+    # videos.update(part=status) clears fields it is not sent: keep the AI disclosure.
+    try:
+        from .policy_check import disclosure_for
+
+        synthetic = disclosure_for(video_id, channel)
+        if synthetic is not None:
+            status["containsSyntheticMedia"] = bool(synthetic)
+    except Exception:
+        pass
     _set_status(_youtube(channel.client_secret_path, channel.token_path), video_id, status)
     return when
 

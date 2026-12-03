@@ -687,6 +687,28 @@ def _zernio_tiktok_account(channel_id: str) -> tuple[str, str]:
     return str(chosen.get("_id", "")), str(chosen.get("username") or chosen.get("displayName") or "TikTok")
 
 
+def _zernio_instagram_account(channel_id: str) -> str:
+    """This channel's Instagram account in Zernio ('' = none: Reels are skipped).
+
+    Instagram Reels go out in the same Zernio post as TikTok. Connect the
+    channel's Instagram (business or creator) account in Zernio; with several,
+    the one whose username is saved as zernio_instagram_username is used.
+    Saving zernio_instagram = "off" turns it off for the channel.
+    """
+    cfg = account(channel_id, "tiktok")
+    if str(cfg.get("zernio_instagram", "")).lower() == "off":
+        return ""
+    try:
+        data = _request_json(f"{ZERNIO_API}/accounts", headers=_zernio_headers(channel_id))
+    except Exception:
+        return ""
+    grams = [a for a in data.get("accounts", []) if a.get("platform") == "instagram" and a.get("isActive", True)]
+    wanted = str(cfg.get("zernio_instagram_username", "")).strip().lstrip("@").lower()
+    if wanted:
+        grams = [a for a in grams if str(a.get("username", "")).lstrip("@").lower() == wanted]
+    return str(grams[0].get("_id", "")) if len(grams) == 1 else ""
+
+
 def verify_zernio(channel_id: str) -> str:
     _, username = _zernio_tiktok_account(channel_id)
     return f"{username} (via Zernio)"
@@ -767,6 +789,9 @@ def upload_tiktok_zernio(channel_id: str, video: Path, caption: str,
         "filename": video.name, "contentType": "video/mp4", "size": video.stat().st_size,
     })
     upload_url, public_url = presign.get("uploadUrl"), presign.get("publicUrl")
+    # The same video as an Instagram Reel, when the channel's Instagram is connected in Zernio.
+    instagram_id = _zernio_instagram_account(channel_id)
+    instagram = [{"platform": "instagram", "accountId": instagram_id}] if instagram_id else []
     if not (upload_url and public_url):
         raise RuntimeError("Zernio did not return an upload address.")
     # Goes to storage, not the API: no Authorization header.
@@ -774,7 +799,7 @@ def upload_tiktok_zernio(channel_id: str, video: Path, caption: str,
     result = _request_json(f"{ZERNIO_API}/posts", method="POST", headers=headers, timeout=300, payload={
         "content": caption,
         "mediaItems": [{"type": "video", "url": public_url}],
-        "platforms": [{"platform": "tiktok", "accountId": account_id}],
+        "platforms": [{"platform": "tiktok", "accountId": account_id}] + instagram,
         "tiktokSettings": {
             "privacy_level": "PUBLIC_TO_EVERYONE",
             "allow_comment": True, "allow_duet": True, "allow_stitch": True,
@@ -794,6 +819,8 @@ def upload_tiktok_zernio(channel_id: str, video: Path, caption: str,
             url = entry.get("platformPostUrl") or url
             if entry.get("status") == "failed":
                 raise RuntimeError(f"Zernio: TikTok rejected the post: {entry.get('errorMessage') or entry}")
+        elif entry.get("platform") == "instagram" and entry.get("status") == "failed":
+            print(f"[instagram] Reel not posted: {entry.get('errorMessage') or entry}")
     return post_id, url, slot
 
 

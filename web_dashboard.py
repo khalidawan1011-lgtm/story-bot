@@ -377,6 +377,7 @@ def home():
         guardian=_guardian_view(),
         queue=_queue_view(ch),
         upcoming_all=_upcoming_all(),
+        growth=_growth_view(),
         seo_log=_seo_activity(ch),
         phone=_phone_view(),
         studio=_studio_view(ch),
@@ -470,6 +471,109 @@ def _upcoming_all() -> list[dict]:
         out.append({"id": c.id, "name": c.name, "waiting": [r for r in rows if r["state"] == "waiting"],
                     "made": made[:3]})
     return out
+
+
+def _growth_rows(db, sql: str, args=()) -> list[dict]:
+    try:
+        conn = sqlite3.connect(db)
+        conn.row_factory = sqlite3.Row
+        try:
+            return [dict(r) for r in conn.execute(sql, args)]
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return []
+
+
+def _growth_view() -> dict:
+    """The Growth tab: what the GitHub runs' growth jobs did (database tables)."""
+    import json as _json
+
+    from src import monetization
+
+    db = _github_state_db() or settings.db_path
+    names = {c.id: c.name for c in load_channels()}
+    money = []
+    for r in _growth_rows(db, "SELECT * FROM monetization"):
+        try:
+            data = _json.loads(r["data"])
+        except ValueError:
+            continue
+        money.append({**data, "channel": r["channel"], "name": names.get(r["channel"], r["channel"]),
+                      "checked_at": r["checked_at"], "progress": monetization._progress(data)})
+    community = []
+    for r in _growth_rows(db, "SELECT * FROM community_drafts ORDER BY day DESC, channel LIMIT 8"):
+        try:
+            r["data"] = _json.loads(r["data"])
+        except ValueError:
+            continue
+        r["name"] = names.get(r["channel"], r["channel"])
+        community.append(r)
+    lessons = []
+    for r in _growth_rows(db, "SELECT channel, kind, created_at, rules_json FROM retention_lessons "
+                              "WHERE id IN (SELECT MAX(id) FROM retention_lessons GROUP BY channel, kind)"):
+        try:
+            rules = [x.get("rule", "") for x in _json.loads(r["rules_json"] or "[]")]
+        except ValueError:
+            rules = []
+        lessons.append({"name": names.get(r["channel"], r["channel"]), "kind": r["kind"],
+                        "created_at": r["created_at"], "rules": rules})
+    view = {
+        "money": money, "community": community, "lessons": lessons,
+        "winners": [r | {"name": names.get(r["channel"], r["channel"])} for r in _growth_rows(
+            db, "SELECT * FROM winners ORDER BY found_at DESC LIMIT 12")],
+        "series": [r | {"name": names.get(r["channel"], r["channel"])} for r in _growth_rows(
+            db, "SELECT s.channel, s.name AS series, s.playlist_id, COUNT(i.video_id) AS videos FROM series s "
+                "LEFT JOIN series_items i ON i.channel = s.channel AND i.series = s.name "
+                "GROUP BY s.channel, s.name ORDER BY s.channel, videos DESC")],
+        "breaking": [r | {"name": names.get(r["channel"], r["channel"])} for r in _growth_rows(
+            db, "SELECT channel, title, from_title, added_at FROM topic_queue_auto WHERE source = 'breaking' "
+                "ORDER BY added_at DESC LIMIT 8")],
+    }
+    policy = []
+    for r in _growth_rows(db, "SELECT channel, created_at, score, result FROM policy_audits WHERE id IN "
+                              "(SELECT MAX(id) FROM policy_audits GROUP BY channel) ORDER BY score"):
+        try:
+            res = _json.loads(r["result"] or "{}")
+        except ValueError:
+            res = {}
+        policy.append({"name": names.get(r["channel"], r["channel"]), "score": r["score"],
+                       "at": r["created_at"], "fixes": [str(f) for f in (res.get("fixes") or [])][:4]})
+    view["policy"] = policy
+    checks = []
+    for r in _growth_rows(db, "SELECT created_at, channel_id, title, fact_verdict, fact_changes_json, "
+                              "repetition_changes_json FROM script_checks ORDER BY id DESC LIMIT 8"):
+        try:
+            fixes = len(_json.loads(r["fact_changes_json"] or "[]")) + len(_json.loads(r["repetition_changes_json"] or "[]"))
+        except ValueError:
+            fixes = 0
+        checks.append({"name": names.get(r["channel_id"], r["channel_id"]), "title": r["title"],
+                       "verdict": r["fact_verdict"], "fixes": fixes, "at": r["created_at"]})
+    view["script_checks"] = checks
+    try:
+        from src import learning
+
+        view["learning"] = learning.summary(db_path=db)
+    except Exception:
+        view["learning"] = []
+    view["weekly"] = [r | {"name": names.get(r["channel"], r["channel"])} for r in _growth_rows(
+        db, "SELECT week, channel, text FROM weekly_reports WHERE week = (SELECT MAX(week) FROM weekly_reports)")]
+    phase = {"waiting": "⏳ waiting for release", "running": "🔄 testing", "finishing": "🔄 deciding",
+             "done": "✅ done", "aborted": "⛔ stopped"}
+    view["ab"] = [{"channel": names.get(r["channel"], r["channel"]), "title": r["title"] or r["video_id"],
+                   "state": phase.get(r["phase"], r["phase"]) + (f" ({r['result']})" if r["result"] else ""),
+                   "winner": r["winner"]}
+                  for r in _growth_rows(db, "SELECT t.video_id, t.channel, t.phase, t.winner, t.result, "
+                                            "(SELECT v.title FROM videos v WHERE v.video_url LIKE '%' || t.video_id "
+                                            "|| '%' LIMIT 1) AS title FROM ab_tests t "
+                                            "ORDER BY COALESCE(t.started_at, t.created_at) DESC LIMIT 10")]
+    try:
+        from src import comment_replies
+
+        view["comments"] = comment_replies.summary(db_path=db)
+    except Exception:
+        view["comments"] = []
+    return view
 
 
 _SEO_KIND = {"seo": ("✏️", "Changed title/tags/description"), "thumbnail": ("🖼", "Set a new thumbnail"),
@@ -3187,6 +3291,7 @@ PAGE = r"""
     <div class="nav-sep"></div>
     <button type="button" data-section="seo">🔎 SEO Expert</button>
     <button type="button" data-section="upcoming">📋 Upcoming Topics</button>
+    <button type="button" data-section="growth">🚀 Growth</button>
     <button type="button" data-section="thumbs">🖼 Thumbnail Studio</button>
     <button type="button" data-section="rivals">🥊 Competitors</button>
     <div class="nav-sep"></div>
@@ -4351,6 +4456,106 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
   </div>{% endif %}
   </section>
 
+  {# ============================================================ GROWTH #}
+  <section class="dash-section" id="section-growth">
+  <div class="section-head"><h2>🚀 Growth</h2><div class="muted">What the GitHub runs do to grow the channels, on their own, every run</div></div>
+
+  <div class="card" style="margin-bottom:14px"><b>💰 Road to monetization</b>
+    <span class="hint">YouTube Partner Program: 1,000 subscribers + 4,000 watch hours (12 months) or 10M Shorts views (90 days). Early door (memberships, Super Thanks): 500 subs + 3,000 h or 3M Shorts views.</span>
+    {% for m in growth.money %}
+    <div style="margin-top:10px"><b>{{m.name}}</b> <span class="muted" style="font-size:12px">checked {{m.checked_at[:16]|replace('T',' ')}}</span>
+      {% set f = m.progress.full %}
+      <div class="muted" style="font-size:13px">👥 {{m.subs}} / 1,000 subs ({{f.subs_pct}}%) ·
+        ⏱ {{ m.hours if m.hours is not none else '?' }} / 4,000 h ({{ f.hours_pct if f.hours_pct is not none else '?' }}%) ·
+        ▶ {{ '{:,}'.format(m.shorts_views) if m.shorts_views is not none else '?' }} / 10M Shorts views ({{ f.shorts_pct if f.shorts_pct is not none else '?' }}%)
+        {% if f.eligible %}<span class="chip" style="background:#1f5a35">✅ eligible: apply in YouTube Studio</span>{% endif %}
+        {% if not m.analytics %}<span class="hint">(watch hours need this channel's Analytics connection)</span>{% endif %}</div>
+      <div style="height:6px;background:#2a2f3a;border-radius:3px;margin-top:4px"><div style="height:6px;border-radius:3px;background:#3f7a5a;width:{{f.subs_pct}}%"></div></div>
+    </div>
+    {% else %}<div class="muted" style="font-size:13px">No numbers yet; the next GitHub run checks them.</div>{% endfor %}
+  </div>
+
+  <div class="card" style="margin-bottom:14px"><b>🛡 YouTube Partner Program readiness</b>
+    <span class="hint">Checks every video and each channel for what gets monetization refused: templated "repetitive" content, reused clips without commentary, misleading titles, missing AI disclosure. A score is a guide, not a promise from YouTube.</span>
+    {% for p in growth.policy %}
+    <div style="margin-top:8px"><b>{{p.name}}</b> <span class="chip" style="background:{{ '#1f5a35' if p.score >= 80 else '#6a4a12' if p.score >= 60 else '#6a1d1d' }}">{{p.score|round|int}}/100</span>
+      <span class="muted" style="font-size:12px">{{p.at[:10]}}</span>
+      <ul style="margin:4px 0 0 18px;font-size:13px">{% for f in p.fixes %}<li>{{f}}</li>{% endfor %}</ul></div>
+    {% else %}<div class="muted" style="font-size:13px">The first audit runs on the next GitHub run.</div>{% endfor %}
+  </div>
+
+  <div class="card" style="margin-bottom:14px"><b>✅ Script fact check &amp; repetition</b>
+    <span class="hint">Every new script: claims checked against Wikipedia (wrong ones fixed, unproven ones hedged), repeated lines and filler removed.</span>
+    {% for c in growth.script_checks %}<div class="muted" style="font-size:13px;margin-top:4px">{{c.at[:16]|replace('T',' ')}} · <b>{{c.name}}</b>: {{c.title}} · {{c.verdict}}{% if c.fixes %} · {{c.fixes}} fix(es){% endif %}</div>
+    {% else %}<div class="muted" style="font-size:13px">No script checked yet.</div>{% endfor %}
+  </div>
+
+  <div class="card" style="margin-bottom:14px"><b>🧠 Learning Brain</b>
+    <span class="hint">Which hook types, video lengths and visual mixes get more views and retention, and a 30-day forecast. Advice goes to the script writer only when each compared group has 8+ videos.</span>
+    {% for l in growth.learning %}<div style="margin-top:8px;font-size:13px"><b>{{l.channel}}</b> <span class="muted" style="font-size:12px">{{l.videos}} videos · {{(l.updated or '')[:10]}}</span>
+      <div class="muted">🎣 Hooks: {% if l.hook_prefer %}prefer {{l.hook_prefer}}{% if l.hook_avoid %}, fewer {{l.hook_avoid}}{% endif %}{% elif l.hook_leans %}leans {{l.hook_leans}} (not enough data yet){% else %}not enough data yet{% endif %}</div>
+      <div class="muted">⏱ Length: {{ l.short_length or l.length_note or 'not enough data yet' }}</div>
+      <div class="muted">🔮 Next 30 days: {{l.forecast_views}} views · {{l.forecast_subs}} subscribers{% if l.backtest_error_pct is not none %} (last test off by {{l.backtest_error_pct}}%){% endif %}</div></div>
+    {% else %}<div class="muted" style="font-size:13px">Builds up after the next GitHub runs.</div>{% endfor %}
+  </div>
+
+  <div class="card" style="margin-bottom:14px"><b>📊 Weekly report</b> <span class="hint">Sent to Telegram every Monday.</span>
+    {% for w in growth.weekly %}<pre style="white-space:pre-wrap;font-size:12px;margin-top:8px">{{w.text}}</pre>
+    {% else %}<div class="muted" style="font-size:13px">The first report comes on Monday.</div>{% endfor %}
+  </div>
+
+  <div class="card" style="margin-bottom:14px"><b>🏆 Winning Shorts → long video + Part 2</b>
+    <span class="hint">A Short 2-10 days old with at least twice the channel's usual views gets a deeper long video and a Part 2 Short in its line; once the long one is public both descriptions link to each other.</span>
+    {% for w in growth.winners %}
+    <div class="st-row"><span class="st-badge measuring">{{ (w.views / w.median)|round(1) if w.median else '' }}x</span>
+      <div style="flex:1;min-width:0"><b>{{w.title}}</b> <span class="muted" style="font-size:12px">{{w.name}} · {{w.views}} views</span>
+        <div class="muted" style="font-size:12px">→ long: {{w.long_title or '…'}} {% if w.linked_at %}· 🔗 linked {{w.linked_at[:10]}}{% endif %}</div></div></div>
+    {% else %}<div class="muted" style="font-size:13px">No winner yet.</div>{% endfor %}
+  </div>
+
+  <div class="card" style="margin-bottom:14px"><b>⚡ Breaking news Shorts</b>
+    <span class="hint">Every run reads the last 24 h of news in each channel's niche; a strong fit jumps to the front of the line (max 1 a day per channel).</span>
+    {% for b in growth.breaking %}<div class="muted" style="font-size:13px;margin-top:4px">{{b.added_at[:16]|replace('T',' ')}} · <b>{{b.name}}</b>: {{b.title}} <span style="font-size:12px">(news: {{b.from_title}})</span></div>
+    {% else %}<div class="muted" style="font-size:13px">None yet.</div>{% endfor %}
+  </div>
+
+  <div class="card" style="margin-bottom:14px"><b>📚 Series playlists</b>
+    <span class="hint">New public videos go into themed playlists, so a viewer who finishes one is offered the next.</span>
+    {% for s in growth.series %}<div class="muted" style="font-size:13px;margin-top:4px"><b>{{s.name}}</b>: <a href="https://www.youtube.com/playlist?list={{s.playlist_id}}" target="_blank">{{s.series}}</a> ({{s.videos}} videos)</div>
+    {% else %}<div class="muted" style="font-size:13px">None yet.</div>{% endfor %}
+  </div>
+
+  <div class="card" style="margin-bottom:14px"><b>🖼 Thumbnail A/B tests</b>
+    <span class="hint">Long videos get two thumbnails; each shows for a while and the one with more views per hour stays. (YouTube does not give click rates to the API, so views decide.)</span>
+    {% for t in growth.ab %}<div class="muted" style="font-size:13px;margin-top:4px">{{ t.channel }} · <b>{{ t.title }}</b>: {{ t.state }}{% if t.winner %} · winner {{t.winner}}{% endif %}</div>
+    {% else %}<div class="muted" style="font-size:13px">No test yet.</div>{% endfor %}
+  </div>
+
+  <div class="card" style="margin-bottom:14px"><b>💬 Comment replies</b>
+    <span class="hint">A first comment on each new video and short, friendly replies to viewers' questions. (YouTube does not let the API pin comments: pin by hand in the app if you like one.)</span>
+    {% for c in growth.comments %}<div class="muted" style="font-size:13px;margin-top:4px">{{ c.when }} · {{ c.channel }}: {{ c.text }}</div>
+    {% else %}<div class="muted" style="font-size:13px">Nothing yet.</div>{% endfor %}
+  </div>
+
+  <div class="card" style="margin-bottom:14px"><b>📝 Community post drafts</b>
+    <span class="hint">YouTube has no API for Community posts. The bot writes one a day per channel and sends it to Telegram; paste it in the YouTube app (Create → Post).</span>
+    {% for d in growth.community %}
+    <div style="margin-top:10px"><b>{{d.name}}</b> <span class="muted" style="font-size:12px">{{d.day}} · {{d.data.kind}}</span>
+      <div style="white-space:pre-wrap;font-size:13px">{{d.data.text}}</div>
+      {% if d.data.kind == 'poll' %}<ol style="margin:4px 0 0 18px;font-size:13px">{% for o in d.data.options %}<li>{{o}}</li>{% endfor %}</ol>
+      {% if d.data.answer %}<div class="muted" style="font-size:12px">Answer: {{d.data.answer}}</div>{% endif %}{% endif %}</div>
+    {% else %}<div class="muted" style="font-size:13px">None yet.</div>{% endfor %}
+  </div>
+
+  <div class="card" style="margin-bottom:14px"><b>📉 Retention lessons</b>
+    <span class="hint">Every 3 days the bot reads each channel's audience retention curves, finds the line where viewers leave, and gives the script writer rules from it.</span>
+    {% for l in growth.lessons %}
+    <div style="margin-top:8px"><b>{{l.name}}</b> <span class="muted" style="font-size:12px">{{l.kind}} · {{l.created_at[:10]}}</span>
+      <ul style="margin:4px 0 0 18px;font-size:13px">{% for r in l.rules %}<li>{{r}}</li>{% endfor %}</ul></div>
+    {% else %}<div class="muted" style="font-size:13px">Not enough views yet.</div>{% endfor %}
+  </div>
+  </section>
+
   {# ============================================================ COMPETITORS #}
   <section class="dash-section" id="section-upcoming">
   <div class="section-head"><h2>📋 Upcoming Topics</h2><div class="muted">What each channel makes next: the SEO Expert's picks, your own topics and hot competitor subjects, in the order the daily runs take them</div></div>
@@ -4362,7 +4567,7 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
     {% for q in c.waiting %}
     <div class="st-row"><span class="st-badge measuring">⏳ {{loop.index}}</span>
       <div style="flex:1;min-width:0"><b>{{q.title}}</b>
-        <div class="muted" style="font-size:12px">{{ '🤖 picked by SEO Expert' if q.auto else {'owner':'👤 added by you','seo':'🔎 SEO Expert (added by you)','competitor':'🔥 hot competitor topic'}.get(q.source, q.source) }}{% if q.ratio %} · {{q.ratio}}x{% endif %} · {{ {'any':'Short/Long','short':'Short','long':'Long'}.get(q.kind, q.kind) }} · added {{q.added_at[:10]}}</div></div></div>
+        <div class="muted" style="font-size:12px">{{ {'winner':'🏆 follow-up to a winning Short','breaking':'⚡ today\'s news (goes first)','anniversary':'📅 anniversary in 3 days (goes first)','repurpose':'✂️ part of a long video'}.get(q.source) or ('🤖 picked by SEO Expert' if q.auto else {'owner':'👤 added by you','seo':'🔎 SEO Expert (added by you)','competitor':'🔥 hot competitor topic'}.get(q.source, q.source)) }}{% if q.ratio %} · {{q.ratio}}x{% endif %} · {{ {'any':'Short/Long','short':'Short','long':'Long'}.get(q.kind, q.kind) }} · added {{q.added_at[:10]}}</div></div></div>
     {% else %}<div class="muted" style="font-size:13px">Nothing waiting.</div>{% endfor %}
     {% for q in c.made %}<div class="muted" style="font-size:12px;margin-left:6px">✅ made {{q.used_at[:10]}}: {{q.our_title or q.title}}</div>{% endfor %}
     {% endfor %}
@@ -4385,7 +4590,7 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
     <div class="st-row">
       <span class="st-badge {{ 'better' if q.state == 'used' else 'measuring' }}">{{ '✅ made' if q.state == 'used' else '⏳ number ' ~ loop.index }}</span>
       <div style="flex:1;min-width:0"><b>{{q.title}}</b>
-        <div class="muted" style="font-size:12px">{{ '🤖 picked by SEO Expert' if q.auto else {'owner':'👤 added by you','seo':'🔎 SEO Expert (added by you)','competitor':'🔥 hot competitor topic'}.get(q.source, q.source) }}{% if q.ratio %} · {{q.ratio}}x{% endif %} · {{ {'any':'Short/Long','short':'Short','long':'Long'}.get(q.kind, q.kind) }} · {{q.added_at[:10]}}{% if q.hook %} · hook: "{{q.hook[:80]}}"{% endif %}</div>
+        <div class="muted" style="font-size:12px">{{ {'winner':'🏆 follow-up to a winning Short','breaking':'⚡ today\'s news (goes first)','anniversary':'📅 anniversary in 3 days (goes first)','repurpose':'✂️ part of a long video'}.get(q.source) or ('🤖 picked by SEO Expert' if q.auto else {'owner':'👤 added by you','seo':'🔎 SEO Expert (added by you)','competitor':'🔥 hot competitor topic'}.get(q.source, q.source)) }}{% if q.ratio %} · {{q.ratio}}x{% endif %} · {{ {'any':'Short/Long','short':'Short','long':'Long'}.get(q.kind, q.kind) }} · {{q.added_at[:10]}}{% if q.hook %} · hook: "{{q.hook[:80]}}"{% endif %}</div>
         {% if q.state == 'used' %}<div style="font-size:12px;color:var(--ok)">{{q.used_at[:16].replace('T',' ')}} · {{q.our_title or 'video made'}}</div>{% endif %}</div>
       {% if q.state != 'used' %}<div class="row" style="gap:6px">
         {% if not q.auto %}<form method="post" action="/queue/up"><input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="id" value="{{q.id}}"><button class="ghost sm" type="submit" title="Move up">↑</button></form>{% endif %}
@@ -4744,7 +4949,7 @@ document.querySelectorAll('.platform-tabs button').forEach(x=>x.addEventListener
 function openPlatform(name){showSection('connections');showPlatform(name);}
 function openSetup(){openPlatform('youtube');const el=document.getElementById('yt-setup');if(el)el.scrollIntoView({behavior:'smooth',block:'start'});}
 showPlatform(localStorage.getItem('storybot-platform')||'youtube');function showSection(name){
-  const valid=['overview','connections','create','analytics','library','system','seo','upcoming','thumbs','rivals','guardian','videoqa','botapi'];
+  const valid=['overview','connections','create','analytics','library','system','seo','upcoming','growth','thumbs','rivals','guardian','videoqa','botapi'];
   if(!valid.includes(name)) name='overview';
   document.querySelectorAll('.dash-section').forEach(x=>x.classList.toggle('active',x.id==='section-'+name));
   document.querySelectorAll('.section-nav button').forEach(x=>x.classList.toggle('active',x.dataset.section===name));

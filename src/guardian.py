@@ -188,6 +188,10 @@ def _execute(channel, kind: str, payload: dict) -> str:
     from .youtube_upload import _youtube
 
     if kind == "reply_comment":
+        from .comment_replies import already_replied
+
+        if already_replied(payload["comment_id"]):
+            return "already answered by the automatic comment replies"
         youtube = _youtube(channel.client_secret_path, channel.token_path)
         youtube.comments().insert(part="snippet", body={"snippet": {
             "parentId": payload["comment_id"], "textOriginal": payload["reply"][:1000]}}).execute()

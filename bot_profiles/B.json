@@ -1,0 +1,92 @@
+{
+  "bot": "B",
+  "description": "The studio bot (D:\\story_bot_studio\\story_bot_studio): star_life_stories, quasorynth_space, veylora_earth, dime_horizon, abyssoryn_earth_mysterie.",
+  "repository_variables": {
+    "AUTOPILOT": "off",
+    "GROWTH": "off",
+    "REDISPATCH": "on",
+    "STEP_LIMITS": "on",
+    "CATCH_UP_LATE_SLOTS": "on",
+    "TELEGRAM_ACK": "off"
+  },
+  "env_lines": {
+    "NETWORK_TIMEOUT_SECONDS": "300"
+  },
+  "channels_json_additions": {
+    "star_life_stories": {
+      "release_shorts": [
+        "09:30",
+        "13:30",
+        "17:30",
+        "21:30"
+      ],
+      "release_long": [
+        "19:00"
+      ],
+      "clip_memory_days": 30,
+      "strict_clip_match": true,
+      "avoid_covered_subjects": true
+    },
+    "quasorynth_space": {
+      "release_shorts": [
+        "09:00",
+        "13:00",
+        "17:00",
+        "21:00"
+      ],
+      "release_long": [
+        "19:30"
+      ],
+      "clip_memory_days": 30,
+      "strict_clip_match": true,
+      "avoid_covered_subjects": true
+    },
+    "veylora_earth": {
+      "release_shorts": [
+        "08:30",
+        "12:30",
+        "16:30",
+        "20:30"
+      ],
+      "release_long": [
+        "15:30"
+      ],
+      "clip_memory_days": 30,
+      "strict_clip_match": true,
+      "avoid_covered_subjects": true
+    },
+    "dime_horizon": {
+      "release_shorts": [
+        "08:00",
+        "12:00",
+        "16:00",
+        "21:00"
+      ],
+      "release_long": [
+        "20:00"
+      ],
+      "clip_memory_days": 30,
+      "strict_clip_match": true,
+      "avoid_covered_subjects": true
+    },
+    "abyssoryn_earth_mysterie": {
+      "release_shorts": [
+        "07:30",
+        "10:30",
+        "14:30",
+        "18:30"
+      ],
+      "release_long": [
+        "21:30"
+      ],
+      "clip_memory_days": 30,
+      "strict_clip_match": true,
+      "avoid_covered_subjects": true
+    }
+  },
+  "notes": [
+    "Release times are US Eastern (schedule.RELEASE_TZ). The 4th Short times are the owner's decision of 2026-12-03.",
+    "STEP_LIMITS=on also brings CHANNEL_TIMEOUT_MINUTES=16, NETWORK_TIMEOUT_SECONDS=300 and STACK_DUMP_SECONDS=2400 in the GitHub run; the .env line keeps the 300 s network timeout on the PC too.",
+    "TELEGRAM_ACK=off skips the every-10-minutes Telegram quick-answer job; set it on if this bot should answer presses quickly."
+  ]
+}

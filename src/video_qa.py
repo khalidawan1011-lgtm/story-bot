@@ -319,6 +319,11 @@ def check_facts(report: Report, lesson, channel, starts: list) -> None:
 
 def _visual_for(run_dir: Path, index: int, scene) -> dict:
     """What the viewer actually sees in a scene: the stock clip or the picture."""
+    from .animation import qa_visual
+
+    animated = qa_visual(run_dir, index)  # a 3D space shot (animation.py)
+    if animated:
+        return animated
     clip_meta = run_dir / f"clip_scene_{index:02}.pexels.json"
     if clip_meta.exists():
         try:

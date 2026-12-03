@@ -151,6 +151,9 @@ class Channel:
     # recent topics become this channel's next video ideas, written as our
     # own original videos (competitors.py).
     competitors: tuple = ()
+    # Free animated scenes (animation.py): "space" (3D space shots as a scene's
+    # footage) and/or "animals" (doodle animal stickers over a scene). Empty = off.
+    animation: tuple = ()
 
     @property
     def client_secret_path(self) -> Path:

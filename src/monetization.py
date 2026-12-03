@@ -26,7 +26,7 @@ MAX_AGE = timedelta(hours=6)
 
 
 def _conn() -> sqlite3.Connection:
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     conn.execute("""CREATE TABLE IF NOT EXISTS monetization (
         channel TEXT PRIMARY KEY, checked_at TEXT, data TEXT)""")
     return conn
@@ -69,7 +69,7 @@ def _measure(channel) -> dict:
             "analytics": False}
     # Public uploads in the last 90 days (the early door needs 3).
     since = (datetime.now(timezone.utc) - timedelta(days=90)).isoformat()
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     try:
         data["uploads_90d"] = conn.execute(
             "SELECT COUNT(*) FROM videos WHERE channel = ? AND video_url IS NOT NULL AND "

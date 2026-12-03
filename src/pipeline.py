@@ -361,7 +361,7 @@ def run_pipeline(
         try:
             import sqlite3
 
-            with sqlite3.connect(settings.db_path) as conn:
+            with sqlite3.connect(settings.db_path, timeout=30) as conn:
                 conn.execute("UPDATE videos SET error = COALESCE(error, '') || ? WHERE job_id = ? "
                              "AND status = 'quality_failed'",
                              (f" | Fixed automatically ({how}): new copy {assets.job_id}", failed.job_id))

@@ -84,7 +84,7 @@ def thumbnail_state(video_id: str) -> str:
 # ------------------------------------------------------------------ records
 
 def _conn() -> sqlite3.Connection:
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     conn.execute(
         """CREATE TABLE IF NOT EXISTS thumbnail_audit (
                video_id TEXT PRIMARY KEY, channel TEXT NOT NULL, title TEXT,
@@ -208,7 +208,7 @@ def recent_uploads(channel, days: int) -> list[dict]:
 # ------------------------------------------------------------------ fixing
 
 def _bot_row(video_id: str):
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     conn.row_factory = sqlite3.Row
     try:
         return conn.execute(

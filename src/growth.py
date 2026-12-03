@@ -150,7 +150,7 @@ def _policy_audit_if_due() -> list[str]:
     from .policy_check import audit_all
 
     try:
-        conn = sqlite3.connect(settings.db_path)
+        conn = sqlite3.connect(settings.db_path, timeout=30)
         try:
             last = conn.execute("SELECT MAX(created_at) FROM policy_audits").fetchone()[0]
         finally:

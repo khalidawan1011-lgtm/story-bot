@@ -11,7 +11,7 @@ from .config import settings
 
 def connect() -> sqlite3.Connection:
     settings.db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS videos (

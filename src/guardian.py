@@ -209,7 +209,7 @@ def _execute(channel, kind: str, payload: dict) -> str:
         set_upload_backoff(channel.id, "Paused by the owner (Guardian)", hours=float(payload.get("hours", 24)))
         return f"uploads paused for {payload.get('hours', 24)} h"
     if kind == "resume_uploads":
-        conn = sqlite3.connect(settings.db_path)
+        conn = sqlite3.connect(settings.db_path, timeout=30)
         try:
             conn.execute("DELETE FROM upload_backoff WHERE scope = ?", (channel.id,))
             conn.commit()
@@ -224,7 +224,7 @@ def _execute(channel, kind: str, payload: dict) -> str:
 def _videos_rows(sql: str, params: tuple) -> list[sqlite3.Row]:
     if not settings.db_path.exists():
         return []
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     conn.row_factory = sqlite3.Row
     try:
         return conn.execute(sql, params).fetchall()

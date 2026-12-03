@@ -69,7 +69,7 @@ def channel_rows(channel_id: str, content_type: str | None = None, view: str = "
                  account_id: str | None = None) -> list[sqlite3.Row]:
     if not settings.db_path.exists():
         return []
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     conn.row_factory = sqlite3.Row
     try:
         where = "channel = ? AND hidden_at IS NULL"
@@ -115,7 +115,7 @@ def _dir_mb(path: Path) -> int:
 def upcoming_schedule(channel_id: str, limit: int = 30) -> list[sqlite3.Row]:
     if not settings.db_path.exists():
         return []
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     conn.row_factory = sqlite3.Row
     try:
         return conn.execute(
@@ -1344,7 +1344,7 @@ def approval_mode_route():
 def regenerate_one_route():
     ch = current_channel()
     video_id = int(request.form.get("id"))
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     conn.row_factory = sqlite3.Row
     try:
         row = conn.execute(
@@ -1598,7 +1598,7 @@ def retry():
 def upload_now_route():
     ch = current_channel()
     vid = int(request.form.get("id"))
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     row = conn.execute("SELECT id FROM videos WHERE id = ? AND channel = ? AND video_url IS NULL", (vid, ch.id)).fetchone()
     conn.close()
     if not row:
@@ -2670,7 +2670,7 @@ def drive_backup():
     ch = current_channel()
 
     def job():
-        conn = sqlite3.connect(settings.db_path)
+        conn = sqlite3.connect(settings.db_path, timeout=30)
         conn.row_factory = sqlite3.Row
         rows = conn.execute("SELECT id, video_path, drive_url FROM videos").fetchall()
         conn.close()
@@ -2731,7 +2731,7 @@ def status():
 @app.get("/video-progress")
 def video_progress():
     ch = current_channel()
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     conn.row_factory = sqlite3.Row
     try:
         rows = conn.execute(

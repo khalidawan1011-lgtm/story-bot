@@ -118,7 +118,7 @@ def _long_idea_prompt(channel: Channel, seed_title: str) -> str:
 def _topic_history(channel_id: str) -> dict[str, TopicHistory]:
     if not settings.db_path.exists():
         return {}
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     try:
         rows = conn.execute(
             """
@@ -142,7 +142,7 @@ def _topics_generated_today(channel_id: str) -> set[str]:
     if not settings.db_path.exists():
         return set()
     today = datetime.now().date()
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     try:
         rows = conn.execute("SELECT topic, created_at FROM videos WHERE channel = ? AND status NOT IN ('quality_failed', 'duplicate_blocked')", (channel_id,)).fetchall()
     except sqlite3.OperationalError:
@@ -164,7 +164,7 @@ def short_videos_generated_today_count(channel_id: str = "kids") -> int:
     if not settings.db_path.exists():
         return 0
     today = datetime.now().date()
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     try:
         rows = conn.execute(
             """SELECT created_at FROM videos
@@ -186,7 +186,7 @@ def videos_generated_today_count(channel_id: str = "kids") -> int:
     if not settings.db_path.exists():
         return 0
     today = datetime.now().date()
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     try:
         rows = conn.execute("SELECT created_at FROM videos WHERE channel = ? AND status NOT IN ('quality_failed', 'duplicate_blocked')", (channel_id,)).fetchall()
     except sqlite3.OperationalError:
@@ -208,7 +208,7 @@ def _analytics_category_scores(channel: Channel, lessons: dict) -> dict[str, flo
     """Score categories from cached top-video views/retention; no live API call."""
     if not settings.db_path.exists():
         return {}
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     try:
         cached = conn.execute(
             "SELECT payload FROM analytics_cache WHERE channel = ?", (channel.id,)
@@ -516,7 +516,7 @@ def long_videos_generated_today_count(channel_id: str) -> int:
     if not settings.db_path.exists():
         return 0
     today = datetime.now().date()
-    conn = sqlite3.connect(settings.db_path)
+    conn = sqlite3.connect(settings.db_path, timeout=30)
     try:
         rows = conn.execute(
             "SELECT created_at FROM videos WHERE channel = ? AND content_type = 'long' AND status NOT IN ('quality_failed', 'duplicate_blocked')",

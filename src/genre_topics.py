@@ -55,20 +55,33 @@ def gemini_keys() -> list[str]:
     return [k for i, k in enumerate(keys) if k and k not in keys[:i]]
 
 
+def model_for_key(model: str, key: str) -> str:
+    """The model to ask with this key: GEMINI_MODEL_2 for GEMINI_API_KEY_2 when set."""
+    if (settings.gemini_model_2 and key and key == settings.gemini_api_key_2
+            and key != settings.gemini_api_key):
+        return settings.gemini_model_2
+    return model
+
+
+def gemini_request(model: str, key: str, body: bytes) -> urllib.request.Request:
+    """A generateContent request; the key goes in the x-goog-api-key header,
+    which works for both key formats (AIza... and the newer AQ....) and keeps
+    the key out of URLs and error messages."""
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_for_key(model, key)}:generateContent"
+    return urllib.request.Request(url, data=body, headers={"Content-Type": "application/json",
+                                                           "x-goog-api-key": key})
+
+
 def _gemini(prompt: str, model: str | None = None, key: str | None = None) -> dict:
     key = key or settings.gemini_api_key
     if not key:
         raise RuntimeError("GEMINI_API_KEY not set in .env")
     model = model or settings.gemini_model
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{model}:generateContent?key={key}"
-    )
     body = json.dumps({
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {"responseMimeType": "application/json", "temperature": 1.0},
     }).encode("utf-8")
-    req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
+    req = gemini_request(model, key, body)
     for attempt in range(4):
         try:
             with urllib.request.urlopen(req, timeout=90) as resp:
@@ -205,8 +218,13 @@ def _script_json(prompt: str, prefer_models: list[str] | None = None) -> dict:
         # stronger model first; the usual order follows if it is unavailable.
         if prefer_models:
             models = list(dict.fromkeys([*prefer_models, *models]))
+        tried: set[tuple[str, str]] = set()
         for model in models:
             for number, key in enumerate(keys, start=1):
+                # GEMINI_MODEL_2 turns every model into one for key 2: ask it once.
+                if (model_for_key(model, key), key) in tried:
+                    continue
+                tried.add((model_for_key(model, key), key))
                 try:
                     return _gemini(prompt, model=model, key=key)
                 except Exception as exc:
@@ -292,7 +310,7 @@ def _recent_titles(channel: Channel) -> list[str]:
         print(f"[genre_topics] {channel.id}: could not read the saved scripts for the repeat check ({exc})")
     try:
         if settings.db_path.exists():
-            conn = sqlite3.connect(settings.db_path)
+            conn = sqlite3.connect(settings.db_path, timeout=30)
             try:
                 titles += [str(title or "") for (title,) in conn.execute(
                     "SELECT title FROM videos WHERE channel = ? AND title IS NOT NULL "

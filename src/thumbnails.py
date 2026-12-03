@@ -59,6 +59,19 @@ _DEFAULT_CHAR_WIDTH = 722
 _WIDTH_SAFETY = 1.06
 
 
+import contextvars
+
+# An optional designer's direction ("make it darker, ask a question"), read by
+# the designed cards' planning prompts (cinematic/cosmic/earth_poster) while
+# a redesign runs. Empty = the prompts are unchanged.
+DESIGN_DIRECTION: contextvars.ContextVar[str] = contextvars.ContextVar("design_direction", default="")
+
+
+def design_direction() -> str:
+    text = " ".join(DESIGN_DIRECTION.get().split())[:300]
+    return f"Designer's direction (follow it, but never add a claim the title does not make): {text}\n" if text else ""
+
+
 def text_width_px(text: str, font_size: int) -> float:
     total = sum(_ARIAL_BOLD_WIDTHS.get(char, _DEFAULT_CHAR_WIDTH) for char in text.upper())
     return total / 1000.0 * font_size * _WIDTH_SAFETY

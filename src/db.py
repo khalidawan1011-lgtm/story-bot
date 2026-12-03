@@ -487,7 +487,7 @@ def reserve_publish_slot(
             if value
         ]
         # Every OTHER channel's releases too: two channels never go live within
-        # 45 minutes of each other (the owner's rule: one channel at a time).
+        # 25 minutes of each other (the owner's rule: one channel at a time).
         others = [
             _as_utc(str(value))
             for (value,) in conn.execute(
@@ -520,7 +520,7 @@ def reserve_publish_slot(
                         continue
                     if any(abs((moment - slot).total_seconds()) < 30 * 60 for slot in taken):
                         continue
-                    if any(abs((moment - slot).total_seconds()) < 45 * 60 for slot in others):
+                    if any(abs((moment - slot).total_seconds()) < 25 * 60 for slot in others):
                         continue
                     candidate = moment
                     break

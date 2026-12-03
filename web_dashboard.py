@@ -376,6 +376,7 @@ def home():
         qa=_qa_view(),
         guardian=_guardian_view(),
         queue=_queue_view(ch),
+        upcoming_all=_upcoming_all(),
         seo_log=_seo_activity(ch),
         phone=_phone_view(),
         studio=_studio_view(ch),
@@ -454,6 +455,23 @@ def _queue_view(ch) -> dict:
             "from_github": bool(db)}
 
 
+def _upcoming_all() -> list[dict]:
+    """Every channel's waiting topics (and its last three made) for the Upcoming Topics tab."""
+    from src import topic_queue
+
+    db = _github_state_db()
+    out = []
+    for c in load_channels():
+        try:
+            rows = topic_queue.view(c.id, db_path=db)
+        except Exception:
+            rows = []
+        made = sorted((r for r in rows if r["state"] == "used"), key=lambda r: r.get("used_at", ""), reverse=True)
+        out.append({"id": c.id, "name": c.name, "waiting": [r for r in rows if r["state"] == "waiting"],
+                    "made": made[:3]})
+    return out
+
+
 _SEO_KIND = {"seo": ("✏️", "Changed title/tags/description"), "thumbnail": ("🖼", "Set a new thumbnail"),
              "cleanup": ("🧹", "Removed filler from description"), "topic": ("💡", "Added a new topic"),
              "audit": ("📋", "Channel audit"), "measure": ("📈", "Measured the result"),
@@ -530,7 +548,7 @@ def queue_remove():
         flash(topic_queue.remove(request.form.get("id", "")), "ok")
     except Exception as exc:
         flash(f"Could not remove: {exc}", "error")
-    return redirect(url_for("home", channel=ch.id, _anchor="rivals"))
+    return redirect(url_for("home", channel=ch.id, _anchor="upcoming"))
 
 
 @app.post("/queue/up")
@@ -542,7 +560,7 @@ def queue_up():
         flash(topic_queue.move_up(request.form.get("id", "")), "ok")
     except Exception as exc:
         flash(f"Could not move: {exc}", "error")
-    return redirect(url_for("home", channel=ch.id, _anchor="rivals"))
+    return redirect(url_for("home", channel=ch.id, _anchor="upcoming"))
 
 
 def _guardian_view() -> dict:
@@ -3168,6 +3186,7 @@ PAGE = r"""
     <button type="button" data-section="system">⚙️ System</button>
     <div class="nav-sep"></div>
     <button type="button" data-section="seo">🔎 SEO Expert</button>
+    <button type="button" data-section="upcoming">📋 Upcoming Topics</button>
     <button type="button" data-section="thumbs">🖼 Thumbnail Studio</button>
     <button type="button" data-section="rivals">🥊 Competitors</button>
     <div class="nav-sep"></div>
@@ -4333,30 +4352,30 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
   </section>
 
   {# ============================================================ COMPETITORS #}
-  <section class="dash-section" id="section-rivals">
-  <div class="section-head"><h2>Competitors</h2><div class="muted">Topics working for them, made into our own, better videos</div></div>
+  <section class="dash-section" id="section-upcoming">
+  <div class="section-head"><h2>📋 Upcoming Topics</h2><div class="muted">What each channel makes next: the SEO Expert's picks, your own topics and hot competitor subjects, in the order the daily runs take them</div></div>
   <div class="card" style="margin-bottom:14px">
-    <div class="row" style="justify-content:space-between;gap:12px;align-items:flex-start">
-      <div><b>How it works</b>
-        <div class="hint">🤖 <b>It all runs by itself; you don't need to click anything.</b> 1) Competitors' videos from the last 30 days are read. 2) A video that did many times better than their usual (<b>Nx</b>) has a "hot" topic. 3) The daily GitHub run makes our own video on the hottest topic (their words, footage or thumbnails are never copied). You can still make one now on any topic below, or use <b>🔍 Analyse</b> to see what works in that video.</div></div>
-      <form method="post" action="/studio/competitor-hooks"><input type="hidden" name="channel" value="{{ch.id}}"><button class="ghost sm" type="submit">Analyse patterns</button></form>
-    </div>
-    <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:10px">{% for c in comp.channels %}
-      <a href="{{c.link}}" target="_blank" class="chip" style="text-decoration:none">{% if c.avatar %}<img src="{{c.avatar}}" style="width:16px;height:16px;border-radius:50%;vertical-align:middle"> {% endif %}{{c.name or c.url}} · {{c.subs_text}}</a>{% endfor %}
-      <details style="display:inline-block"><summary class="chip" style="cursor:pointer">✎ Change competitors</summary>
-        <form method="post" action="/competitors/save" class="row" style="gap:8px;margin-top:8px"><input type="hidden" name="channel" value="{{ch.id}}">
-          <textarea name="urls" rows="3" placeholder="https://www.youtube.com/@name (one per line)" style="min-width:360px">{{ (comp.channels|map(attribute='url')|list)|join('\n') }}</textarea>
-          <button class="ghost sm" type="submit">Save &amp; read</button></form></details>
-    </div>
+    <b>All channels</b> <span class="hint">When a channel's line is empty, its daily run picks a hot competitor subject or one from its own topic list.</span>
+    {% for c in upcoming_all %}
+    <div style="margin-top:12px"><b>{{c.name}}</b> <span class="chip">{{c.waiting|length}} waiting</span>
+      {% if c.id != ch.id %}<a class="chip" href="/?channel={{c.id}}#upcoming" style="text-decoration:none">Open</a>{% endif %}</div>
+    {% for q in c.waiting %}
+    <div class="st-row"><span class="st-badge measuring">⏳ {{loop.index}}</span>
+      <div style="flex:1;min-width:0"><b>{{q.title}}</b>
+        <div class="muted" style="font-size:12px">{{ '🤖 picked by SEO Expert' if q.auto else {'owner':'👤 added by you','seo':'🔎 SEO Expert (added by you)','competitor':'🔥 hot competitor topic'}.get(q.source, q.source) }}{% if q.ratio %} · {{q.ratio}}x{% endif %} · {{ {'any':'Short/Long','short':'Short','long':'Long'}.get(q.kind, q.kind) }} · added {{q.added_at[:10]}}</div></div></div>
+    {% else %}<div class="muted" style="font-size:13px">Nothing waiting.</div>{% endfor %}
+    {% for q in c.made %}<div class="muted" style="font-size:12px;margin-left:6px">✅ made {{q.used_at[:10]}}: {{q.our_title or q.title}}</div>{% endfor %}
+    {% endfor %}
+    {% if not queue.from_github %}<div class="hint" style="margin-top:6px">Loading GitHub status; the "made" state will show in a moment.</div>{% endif %}
   </div>
-
+  <h3 style="margin:6px 0 10px">{{ch.name}}: add, reorder or remove</h3>
   <div class="card" style="margin-bottom:14px;border-color:#3f7a5a" id="next-line">
     <div class="row" style="justify-content:space-between;gap:12px;align-items:flex-start">
       <div><b>📋 Next videos line</b> <span class="chip">{{queue.waiting}} waiting</span>
         <div class="hint">Topics here go straight to GitHub. This channel's next daily run takes its topic from this line first, then from competitors and our own list. The script, title and pictures are always our own. The <b>➕ Line</b> buttons in SEO Expert, Analyse and hot topics also add here.</div></div>
     </div>
     <form method="post" action="/queue/add" class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap">
-      <input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="source" value="owner"><input type="hidden" name="anchor" value="rivals">
+      <input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="source" value="owner"><input type="hidden" name="anchor" value="upcoming">
       <input name="title" placeholder="Topic, like: Could thorium reactors power cities by 2050?" style="flex:2;min-width:260px" required>
       <input name="hook" placeholder="Hook (optional): what the first line should be" style="flex:2;min-width:200px">
       <select name="kind"><option value="any">Short or Long</option><option value="short">Short only</option><option value="long">Long only</option></select>
@@ -4374,6 +4393,27 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
     </div>{% else %}<div class="muted" style="margin-top:8px">The line is empty. When it is empty, the bot picks a hot competitor topic or one from our own list.</div>{% endfor %}
     {% if not queue.from_github %}<div class="hint" style="margin-top:6px">Loading GitHub status; the "made" state will show in a moment.</div>{% endif %}
   </div>
+
+  </section>
+
+  <section class="dash-section" id="section-rivals">
+  <div class="section-head"><h2>Competitors</h2><div class="muted">Topics working for them, made into our own, better videos</div></div>
+  <div class="card" style="margin-bottom:14px">
+    <div class="row" style="justify-content:space-between;gap:12px;align-items:flex-start">
+      <div><b>How it works</b>
+        <div class="hint">🤖 <b>It all runs by itself; you don't need to click anything.</b> 1) Competitors' videos from the last 30 days are read. 2) A video that did many times better than their usual (<b>Nx</b>) has a "hot" topic. 3) The daily GitHub run makes our own video on the hottest topic (their words, footage or thumbnails are never copied). You can still make one now on any topic below, or use <b>🔍 Analyse</b> to see what works in that video.</div></div>
+      <form method="post" action="/studio/competitor-hooks"><input type="hidden" name="channel" value="{{ch.id}}"><button class="ghost sm" type="submit">Analyse patterns</button></form>
+    </div>
+    <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:10px">{% for c in comp.channels %}
+      <a href="{{c.link}}" target="_blank" class="chip" style="text-decoration:none">{% if c.avatar %}<img src="{{c.avatar}}" style="width:16px;height:16px;border-radius:50%;vertical-align:middle"> {% endif %}{{c.name or c.url}} · {{c.subs_text}}</a>{% endfor %}
+      <details style="display:inline-block"><summary class="chip" style="cursor:pointer">✎ Change competitors</summary>
+        <form method="post" action="/competitors/save" class="row" style="gap:8px;margin-top:8px"><input type="hidden" name="channel" value="{{ch.id}}">
+          <textarea name="urls" rows="3" placeholder="https://www.youtube.com/@name (one per line)" style="min-width:360px">{{ (comp.channels|map(attribute='url')|list)|join('\n') }}</textarea>
+          <button class="ghost sm" type="submit">Save &amp; read</button></form></details>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:14px"><b>📋 Next videos line</b> <span class="hint">has its own tab now: <a href="#upcoming" onclick="showSection('upcoming');return false">📋 Upcoming Topics</a>. The ➕ Line buttons below still add to it.</span></div>
 
   {% if studio.cv_analysis %}{% set z = studio.cv_analysis.result %}
   <div class="card" style="margin-bottom:14px;border-color:#5268a5" id="cv">
@@ -4704,7 +4744,7 @@ document.querySelectorAll('.platform-tabs button').forEach(x=>x.addEventListener
 function openPlatform(name){showSection('connections');showPlatform(name);}
 function openSetup(){openPlatform('youtube');const el=document.getElementById('yt-setup');if(el)el.scrollIntoView({behavior:'smooth',block:'start'});}
 showPlatform(localStorage.getItem('storybot-platform')||'youtube');function showSection(name){
-  const valid=['overview','connections','create','analytics','library','system','seo','thumbs','rivals','guardian','videoqa','botapi'];
+  const valid=['overview','connections','create','analytics','library','system','seo','upcoming','thumbs','rivals','guardian','videoqa','botapi'];
   if(!valid.includes(name)) name='overview';
   document.querySelectorAll('.dash-section').forEach(x=>x.classList.toggle('active',x.id==='section-'+name));
   document.querySelectorAll('.section-nav button').forEach(x=>x.classList.toggle('active',x.dataset.section===name));

@@ -30,6 +30,8 @@ name: Daily videos
 #                     next slots, overdue channels first (src/slots.py)
 #   RUN_BUDGET_MINUTES  unset (default) | minutes after which no new channel
 #                     is started (the rest goes to the next run)
+#   NIGHT_RUNS_BUILD_LAST_SLOT  off (default) | on: runs before 06:30 UTC also
+#                     build (and put first) the last slot of the day
 #   FULL_DO_NOT_REPEAT  off (default) | on: fact channels show the model every
 #                     used name and ask up to 3 times (src/verified_facts.py)
 #   CHANNEL_TIMEOUT_MINUTES, NETWORK_TIMEOUT_SECONDS, STACK_DUMP_SECONDS
@@ -120,6 +122,7 @@ jobs:
           V_BUILD_AHEAD_SLOTS: ${{ vars.BUILD_AHEAD_SLOTS }}
           V_RUN_BUDGET_MINUTES: ${{ vars.RUN_BUDGET_MINUTES }}
           V_FULL_DO_NOT_REPEAT: ${{ vars.FULL_DO_NOT_REPEAT }}
+          V_NIGHT_RUNS_BUILD_LAST_SLOT: ${{ vars.NIGHT_RUNS_BUILD_LAST_SLOT }}
           STEP_LIMITS: ${{ vars.STEP_LIMITS }}
         run: |
           # STEP_LIMITS=on also brings the hang limits (each one can be set
@@ -129,7 +132,7 @@ jobs:
             : "${V_CHANNEL_TIMEOUT_MINUTES:=16}" "${V_NETWORK_TIMEOUT_SECONDS:=300}" "${V_STACK_DUMP_SECONDS:=2400}"
             export V_CHANNEL_TIMEOUT_MINUTES V_NETWORK_TIMEOUT_SECONDS V_STACK_DUMP_SECONDS
           fi
-          for name in GROWTH AUTOPILOT AUTOPILOT_SKIP GUARDIAN CATCH_UP_LATE_SLOTS                       CHANNEL_TIMEOUT_MINUTES NETWORK_TIMEOUT_SECONDS STACK_DUMP_SECONDS                       BUILD_AHEAD_SLOTS RUN_BUDGET_MINUTES FULL_DO_NOT_REPEAT; do
+          for name in GROWTH AUTOPILOT AUTOPILOT_SKIP GUARDIAN CATCH_UP_LATE_SLOTS CHANNEL_TIMEOUT_MINUTES NETWORK_TIMEOUT_SECONDS STACK_DUMP_SECONDS BUILD_AHEAD_SLOTS RUN_BUDGET_MINUTES FULL_DO_NOT_REPEAT NIGHT_RUNS_BUILD_LAST_SLOT; do
             value=$(printenv "V_$name" || true)
             if [ -n "$value" ]; then
               echo "$name=$value" >> "$GITHUB_ENV"

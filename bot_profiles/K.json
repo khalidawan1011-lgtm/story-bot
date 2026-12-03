@@ -7,6 +7,7 @@
     "KAGGLE": "on",
     "BUILD_AHEAD_SLOTS": "9",
     "RUN_BUDGET_MINUTES": "240",
+    "NIGHT_RUNS_BUILD_LAST_SLOT": "on",
     "FULL_DO_NOT_REPEAT": "on",
     "REFRESH_VIEWS": "on",
     "SCORECARD": "on",
@@ -126,6 +127,6 @@
     "ain_thumbnail keeps the Ain The Explainer card on ain_news_alert (the framed news card stays its fallback).",
     "STOCK_VIDEO_CHANNELS: snugglemoon_stories is a cartoon channel and keeps its stock clips only when it is named here.",
     "THUMBNAIL_LOGO=all: the logo on the plain cards too, as this bot did.",
-    "BUILD_AHEAD_SLOTS / RUN_BUDGET_MINUTES / FULL_DO_NOT_REPEAT were built into this bot's code; in the shared code they are switches."
+    "BUILD_AHEAD_SLOTS / RUN_BUDGET_MINUTES / NIGHT_RUNS_BUILD_LAST_SLOT / FULL_DO_NOT_REPEAT were built into this bot's code; in the shared code they are switches."
   ]
 }

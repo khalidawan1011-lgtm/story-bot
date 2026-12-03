@@ -109,6 +109,13 @@ def due_slots(now: datetime | None = None) -> set[int]:
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     minutes = now.hour * 60 + now.minute
     passed = {i for i, (h, m) in enumerate(SLOTS_UTC) if h * 60 + m <= minutes}
+    import os
+
+    if os.getenv("NIGHT_RUNS_BUILD_LAST_SLOT", "").strip().lower() in {"1", "on", "true", "yes"}             and minutes < 6 * 60 + 30:
+        # The kids/stories bot: the last slot (22:30) is the one most often
+        # lost, so the night runs until the 06:30-10:30 gap build it too (and
+        # count it as overdue). A channel with today's video is still skipped.
+        passed.add(len(SLOTS_UTC) - 1)
     # Before the day's first slot, a run is yesterday's last slot arriving late.
     return passed or {len(SLOTS_UTC) - 1}
 

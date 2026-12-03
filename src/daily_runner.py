@@ -313,10 +313,37 @@ def select_daily_topics(count: int = 2, channel: Channel | None = None) -> list[
 
     # Genre channels start with a small seed bank. Replenish it before selection
     # and never auto-publish a genre topic that already exists in video history.
+    # avoid_covered_subjects: subjects the channel already has (its database
+    # and its YouTube uploads) are not picked, however new the script's wording
+    # (topic_similarity.py); also the same tests as the picking below, so a
+    # script too like one already made does not count as unused.
+    from .topic_similarity import enabled as avoids_covered
+
+    avoid = avoids_covered(channel)
+    recent: list[str] = []
+    if avoid:
+        from .topic_similarity import recent_titles
+
+        try:
+            recent = recent_titles(channel)
+        except Exception as exc:
+            print(f"[daily_runner] {channel.id}: could not read recent titles ({exc})")
+
+    def repeats(key: str) -> bool:
+        if not recent:
+            return False
+        from .topic_similarity import covered_by
+
+        return covered_by(lessons[key].get("title"), recent) is not None
+
     if not channel.builtin:
+        made = [_lesson_signature(lessons[key]) for key in history
+                if key in lessons and not key.startswith("long_")] if avoid else []
         unused = [
             key for key in lessons
             if not key.startswith("long_") and key not in history and key not in today_topics
+            and not repeats(key)
+            and not any(_too_similar_signature(_lesson_signature(lessons[key]), sig) for sig in made)
         ]
         shortage = max(0, count - len(unused))
         if shortage:
@@ -351,6 +378,7 @@ def select_daily_topics(count: int = 2, channel: Channel | None = None) -> list[
         for key, raw in lessons.items()
         if key not in today_topics and not key.startswith("long_")
         and (channel.builtin or key not in history)
+        and not repeats(key)
         and not any(_too_similar_signature(_lesson_signature(raw), sig) for sig in used_signatures)
     ]
     from .trending import is_trending_channel

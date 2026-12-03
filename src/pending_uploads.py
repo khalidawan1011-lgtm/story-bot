@@ -1106,3 +1106,70 @@ def keep_pending_files(dest: Path) -> list[str]:
                 shutil.copy2(source, target)
                 kept.append(f"{source.parent.name}/{source.name}")
     return kept
+
+
+# ------------------------------------------------------------ on YouTube
+# This channel's own recent uploads by title, for topic_similarity.recent_titles
+# (channels with avoid_covered_subjects): a run that is cancelled never saves
+# the database, and the next one did not know what it had uploaded.
+_ON_YOUTUBE: dict[str, dict[str, str]] = {}  # channel id -> normalized title -> video URL
+_LONG_ON_YOUTUBE: dict[str, set[str]] = {}  # channel id -> normalized titles of its long videos
+_LONG_SECONDS = 180
+
+
+def _title_key(title: object) -> str:
+    """A title reduced to what makes it the same video: the "| Channel" suffix,
+    hashtags, emoji and punctuation are dropped, and word order does not count
+    ("Mars Has Ice | Quasorynth #space" == "ice has mars")."""
+    text = str(title or "").split(" | ")[0].lower()
+    text = re.sub(r"#\w+", " ", text)
+    return " ".join(sorted(re.sub(r"[^\w]+", " ", text).split()))
+
+
+def _iso_seconds(value: object) -> int:
+    """'PT1M23S' -> 83."""
+    match = re.fullmatch(r"P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?", str(value or ""))
+    if not match:
+        return 0
+    days, hours, minutes, seconds = (int(part or 0) for part in match.groups())
+    return ((days * 24 + hours) * 60 + minutes) * 60 + seconds
+
+
+def youtube_titles(channel) -> dict[str, str]:
+    """This channel's recent uploads (any privacy) by title; read once per run, {} on any error."""
+    if channel.id in _ON_YOUTUBE:
+        return _ON_YOUTUBE[channel.id]
+    found: dict[str, str] = {}
+    try:
+        from .youtube_upload import _youtube
+
+        youtube = _youtube(channel.client_secret_path, channel.token_path)
+        uploads = youtube.channels().list(part="contentDetails", mine=True).execute()["items"][0][
+            "contentDetails"]["relatedPlaylists"]["uploads"]
+        token = None
+        long_titles: set[str] = set()
+        for _ in range(4):  # the newest 200 uploads, 8 quota units with their lengths
+            page = youtube.playlistItems().list(part="snippet", playlistId=uploads, maxResults=50,
+                                                pageToken=token).execute()
+            titles_by_id: dict[str, str] = {}
+            for item in page.get("items", []):
+                snippet = item.get("snippet") or {}
+                video_id = (snippet.get("resourceId") or {}).get("videoId")
+                if video_id:
+                    key = _title_key(snippet.get("title"))
+                    found.setdefault(key, f"https://www.youtube.com/watch?v={video_id}")
+                    titles_by_id[video_id] = key
+            if titles_by_id:
+                details = youtube.videos().list(part="contentDetails", id=",".join(titles_by_id)).execute()
+                for video in details.get("items", []):
+                    if _iso_seconds((video.get("contentDetails") or {}).get("duration")) > _LONG_SECONDS:
+                        long_titles.add(titles_by_id.get(video.get("id"), ""))
+            token = page.get("nextPageToken")
+            if not token:
+                break
+        _LONG_ON_YOUTUBE[channel.id] = long_titles
+    except Exception as exc:
+        print(f"[duplicates] {channel.id}: could not read the channel's uploads ({exc})")
+        return {}
+    _ON_YOUTUBE[channel.id] = found
+    return found

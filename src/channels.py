@@ -106,6 +106,12 @@ class Channel:
     # thing of the same kind (Mars for a galaxy) and asks every Gemini key and
     # model before giving up. Off = the matching this bot always had.
     strict_clip_match: bool = False
+    # The studio bot's subject supply: a subject already in one of the
+    # channel's recent titles (database and YouTube, topic_similarity.py) is not
+    # picked or written again, subjects with no usable article are remembered
+    # for 30 days (data/unusable_subjects.json), and the model suggesting new
+    # subjects sees the recent titles. Off = the subject choice as before.
+    avoid_covered_subjects: bool = False
     # The music's mood (music_moods.MOODS: "ambient", "calm", "epic" ...);
     # empty = chosen from the genre, tone and script as before.
     music_mood: str = ""

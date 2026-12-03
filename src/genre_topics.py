@@ -928,17 +928,47 @@ def generate_genre_topics(channel: Channel, count: int = 5, scenes: int = SHORT_
     else:
         lessons = load_genre_lessons(channel)
     existing_titles = [v.get("title", "") for v in lessons.values()]
+    from .topic_similarity import enabled as avoids_covered
+
+    avoid = avoids_covered(channel)
+    recent: list[str] = []
+    if avoid:
+        # What is really on the channel, not only what the bank remembers: a
+        # run whose state was never saved left its videos out of the bank.
+        from .topic_similarity import recent_titles
+
+        try:
+            recent = recent_titles(channel)
+        except Exception as exc:
+            print(f"[genre_topics] {channel.id}: could not read recent titles ({exc})")
+        existing_titles += [t for t in recent[:60] if t not in existing_titles]
     added: list[str] = []
     path = channel.custom_lessons_path if channel.builtin else channel.lessons_path
     path.parent.mkdir(parents=True, exist_ok=True)
 
-    for _ in range(count):
+    # avoid_covered_subjects: a dropped script (a repeat, a person already in
+    # the bank) does not end the day: up to three tries per wanted script.
+    for _ in range(count * 3 if avoid else count):
+        if len(added) >= count:
+            break
         try:
             one = _generate_one(channel, existing_titles + added_titles(lessons, added), scenes=scenes)
         except Exception as e:
             print(f"[genre_topics] {channel.id}: generation failed ({e})")
             break
         key = one.pop("_key")
+        if recent:
+            from .topic_similarity import covered_by
+
+            earlier = covered_by(one.get("title"), recent)
+            if earlier:
+                print(f"[genre_topics] {channel.id}: '{one.get('title')}' repeats '{earlier}'; skipped")
+                existing_titles.append(str(one.get("title") or ""))
+                if one.get("source_title"):
+                    from .verified_facts import mark_unusable
+
+                    mark_unusable(channel.id, False, str(one["source_title"]))
+                continue
         source = str(one.get("source_title") or "").lower()
         if source and any(str(v.get("source_title") or "").lower() == source for v in lessons.values()):
             print(f"[genre_topics] {channel.id}: {one.get('source_title')} is already in the bank; skipped")

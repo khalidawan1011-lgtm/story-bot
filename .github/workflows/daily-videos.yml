@@ -22,6 +22,11 @@ name: Daily videos
 #                     100 min, Shorts 180, retries 30) so one stuck step
 #                     cannot use the whole job
 #   KAGGLE            off (default) | on: install the Kaggle CLI (news anchor)
+#   CATCH_UP_LATE_SLOTS  off (default) | on: an early-UTC run also builds a
+#                     channel whose late slot's run was lost (src/slots.py)
+#   CHANNEL_TIMEOUT_MINUTES, NETWORK_TIMEOUT_SECONDS, STACK_DUMP_SECONDS
+#                     hang limits (src/cli.py); unset = none, or 16 / 300 /
+#                     2400 with STEP_LIMITS=on
 
 on:
   schedule:
@@ -100,8 +105,20 @@ jobs:
           V_AUTOPILOT: ${{ vars.AUTOPILOT }}
           V_AUTOPILOT_SKIP: ${{ vars.AUTOPILOT_SKIP }}
           V_GUARDIAN: ${{ vars.GUARDIAN }}
+          V_CATCH_UP_LATE_SLOTS: ${{ vars.CATCH_UP_LATE_SLOTS }}
+          V_CHANNEL_TIMEOUT_MINUTES: ${{ vars.CHANNEL_TIMEOUT_MINUTES }}
+          V_NETWORK_TIMEOUT_SECONDS: ${{ vars.NETWORK_TIMEOUT_SECONDS }}
+          V_STACK_DUMP_SECONDS: ${{ vars.STACK_DUMP_SECONDS }}
+          STEP_LIMITS: ${{ vars.STEP_LIMITS }}
         run: |
-          for name in GROWTH AUTOPILOT AUTOPILOT_SKIP GUARDIAN; do
+          # STEP_LIMITS=on also brings the hang limits (each one can be set
+          # on its own): a channel's Shorts in their own process, 16 minutes
+          # a video; network reads give up after 300 s; a stack dump after 40 min.
+          if [ "$STEP_LIMITS" = "on" ]; then
+            : "${V_CHANNEL_TIMEOUT_MINUTES:=16}" "${V_NETWORK_TIMEOUT_SECONDS:=300}" "${V_STACK_DUMP_SECONDS:=2400}"
+            export V_CHANNEL_TIMEOUT_MINUTES V_NETWORK_TIMEOUT_SECONDS V_STACK_DUMP_SECONDS
+          fi
+          for name in GROWTH AUTOPILOT AUTOPILOT_SKIP GUARDIAN CATCH_UP_LATE_SLOTS                       CHANNEL_TIMEOUT_MINUTES NETWORK_TIMEOUT_SECONDS STACK_DUMP_SECONDS; do
             value=$(printenv "V_$name" || true)
             if [ -n "$value" ]; then
               echo "$name=$value" >> "$GITHUB_ENV"

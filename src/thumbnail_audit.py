@@ -158,6 +158,21 @@ def _duration_seconds(value: str) -> int:
     return ((d * 24 + h) * 60 + m) * 60 + s
 
 
+# YouTube copies a Short's custom thumbnail to the Shorts lists some time after
+# it goes public. Checked 22 minutes after release, the copy was not there yet,
+# so a correct map card was replaced by a generic one (Atlas Novera, 2 Dec 2026).
+SHELF_SETTLE = timedelta(hours=6)
+
+
+def _public_for(video: dict) -> timedelta:
+    """How long the video has been out (0 when unknown)."""
+    try:
+        since = datetime.fromisoformat(str(video.get("published") or "").replace("Z", "+00:00"))
+    except ValueError:
+        return timedelta(0)
+    return max(timedelta(0), datetime.now(timezone.utc) - since)
+
+
 def recent_uploads(channel, days: int) -> list[dict]:
     """This account's videos uploaded in the last `days` (YouTube's own list)."""
     from .youtube_upload import _youtube
@@ -184,6 +199,8 @@ def recent_uploads(channel, days: int) -> list[dict]:
         "title": video["snippet"].get("title", ""),
         "privacy": video["status"].get("privacyStatus", ""),
         "publish_at": video["status"].get("publishAt"),
+        # Upload time, or once a scheduled video is out, the moment it went public.
+        "published": video["snippet"].get("publishedAt", ""),
         "short": _duration_seconds(video["contentDetails"].get("duration", "")) <= 180,
     } for video in details.get("items", [])]
 
@@ -355,6 +372,7 @@ def audit(days: int = 7, fix: bool = True, channel_id: str | None = None) -> lis
                 kind = "Short" if video["short"] else "long"
                 label = f"{tag} {video['id']} ({kind}) '{video['title'][:50]}'"
                 if (state == "custom" and video["short"] and video.get("privacy") == "public"
+                        and _public_for(video) >= SHELF_SETTLE
                         and shorts_card_shown(video["id"]) is False):
                     # Custom thumbnail on the video, but the Shorts lists show a frame.
                     messages.append(f"{label}: the Shorts lists show a frame instead of the thumbnail; setting it again")

@@ -941,6 +941,44 @@ def compose_thumbnail(lesson: Lesson, art_path: Path | None, output_path: Path,
     return output_path
 
 
+def _map_card(lesson: Lesson, output_path: Path, channel, content_type: str) -> Path:
+    """The map channel's card, built from a frame of the video itself.
+
+    Never the generic AI-picture card: on 2 Dec 2026 a repair job without the
+    run's files made one for an Atlas Novera Short (a man in a beret over a
+    map story). With no frame of this video at hand it raises, and the caller
+    keeps whatever thumbnail is already there.
+    """
+    import shutil as _shutil
+
+    from .map_thumbnail import compose, for_lesson
+
+    run = Path(output_path).parent
+    vertical = content_type == "short"
+    if (run / "story.json").is_file() and (run / "props.json").is_file():
+        made = for_lesson(lesson, run, content_type, channel)
+        if made is not None:
+            if Path(made).resolve() != Path(output_path).resolve():
+                _shutil.copy2(made, output_path)
+            return Path(output_path)
+    video = run / "video.mp4"
+    if video.is_file():
+        frame = run / "thumb_frame_from_video.jpg"
+        probe = subprocess.run([_ffmpeg().replace("ffmpeg", "ffprobe"), "-v", "error", "-show_entries",
+                                "format=duration", "-of", "csv=p=0", str(video)],
+                               capture_output=True, text=True)
+        try:
+            at = float(probe.stdout.strip()) * 0.66
+        except ValueError:
+            at = 20.0
+        subprocess.run([_ffmpeg(), "-y", "-ss", f"{at:.2f}", "-i", str(video), "-frames:v", "1",
+                        "-q:v", "2", str(frame)], check=True, capture_output=True, text=True)
+        return compose(lesson.title, frame, Path(output_path), vertical=vertical,
+                       channel_id=str(getattr(channel, "id", "") or ""))
+    raise RuntimeError("map channel: no frame of this video to build its map thumbnail from; "
+                       "the current thumbnail is kept")
+
+
 def create_thumbnail(lesson: Lesson, image_path: Path | None, output_path: Path,
                      channel=None, content_type: str = "short") -> Path:
     """Public entry point used by the pipeline.
@@ -968,6 +1006,8 @@ def create_thumbnail(lesson: Lesson, image_path: Path | None, output_path: Path,
 
     # A channel with a designed look of its own (future_thumbnail.py).
     designed = str(getattr(channel, "thumbnail_style", "") or "")
+    if designed == "map":
+        return _map_card(lesson, output_path, channel, content_type)
     if designed in ("future", "mystery", "doodle"):
         try:
             if designed == "future":

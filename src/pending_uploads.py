@@ -1097,6 +1097,7 @@ def keep_pending_files(dest: Path) -> list[str]:
         if not video_url:
             files.append(Path(str(video_path or "")))  # a video already on YouTube only needs its card
             files.append(Path(str(video_path or "")).with_name("scene_timings.json"))  # its real chapters
+            files.append(Path(str(video_path or "")).with_name("synthetic_media.txt"))  # AI anchor marker
         for source in files:
             from .github_artifacts import KEPT_FILES
 

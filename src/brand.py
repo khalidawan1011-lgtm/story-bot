@@ -194,3 +194,74 @@ def make_samples(channel) -> list[str]:
     for leftover in folder.glob("thumbnail_*"):
         leftover.unlink(missing_ok=True)
     return notes
+
+
+# ---- the kids/stories bot's layouts (history_poster_thumbnail.py and the
+# other boolean thumbnail flags) use these; MASTER's own cards do not.
+
+# Words in the style notes -> the part of the card that colour paints.
+_ROLES = (
+    ("bg", ("navy", "midnight")),
+    ("bg2", ("steel", "teal", "slate blue")),
+    ("title", ("gold",)),
+    ("accent", ("crimson", "red")),
+    ("text", ("ivory", "cream")),
+)
+
+
+def role_palette(channel_id: str, defaults: dict | None = None) -> dict:
+    """The colours named in the channel's style notes by role, e.g. '#0B1729 Navy' -> bg.
+
+    The first colour whose name has a role word wins (navy/midnight =
+    background, steel/teal = second background, gold = title, crimson/red =
+    ribbon, ivory/cream = lettering). Missing roles keep the defaults. Values
+    are ffmpeg colours ("0x0b1729").
+    """
+    found = dict(defaults or {})
+    taken = set()
+    for hex_code, name in re.findall(r"#([0-9A-Fa-f]{6})\s*[-:]?\s*([A-Za-z][A-Za-z ]{1,30})", style_text(channel_id)):
+        name = name.strip().lower()
+        for role, words in _ROLES:
+            if role not in taken and any(word in name for word in words):
+                found[role] = "0x" + hex_code.lower()
+                taken.add(role)
+                break
+    return found
+
+
+def logo_path(channel_id: str) -> Path | None:
+    return logo(channel_id)
+
+
+def stamp_logo(image_path, channel) -> None:
+    """Draw the channel's logo on a finished thumbnail (when it has one): top
+    left, or on a Short centred under its badge. Only the kids/stories bot's
+    layouts call this (thumbnails.compose_thumbnail). Never fails the thumbnail.
+    """
+    if channel is None:
+        return
+    found = logo(channel.id)
+    if found is None:
+        return
+    import subprocess
+
+    image_path = Path(image_path)
+    try:
+        from .short_thumbnail import MARGIN
+        from .thumbnails import SAFE_MARGIN
+
+        probe = subprocess.run(
+            [settings.ffmpeg_bin, "-i", str(image_path)], capture_output=True, text=True).stderr
+        size = re.search(r"(\d{3,5})x(\d{3,5})", probe)
+        tall = bool(size) and int(size.group(2)) > int(size.group(1))
+        height, x, y = (100, "(W-w)/2", MARGIN + 125) if tall else (84, 30, SAFE_MARGIN)
+        out = image_path.with_name(image_path.stem + ".logo" + image_path.suffix)
+        subprocess.run(
+            [settings.ffmpeg_bin, "-y", "-i", str(image_path), "-i", str(found), "-filter_complex",
+             f"[1]scale=-1:{height}[l];[0][l]overlay={x}:{y}",
+             "-frames:v", "1", "-update", "1", "-q:v", "2", str(out)],
+            check=True, capture_output=True, text=True,
+        )
+        out.replace(image_path)
+    except Exception as exc:
+        print(f"[thumbnail] logo skipped ({exc})")

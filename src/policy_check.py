@@ -498,6 +498,9 @@ def synthetic_decision(channel, run_dir: Path | None = None, board: list[dict] |
             forced = _channel_json_flag(_cid(ch), "ai_disclosure")
         if isinstance(forced, bool):
             return forced, "set by the channel (ai_disclosure)"
+        if run_dir is not None and (Path(run_dir) / "synthetic_media.txt").is_file():
+            # anchor_lipsync.py left its marker: the AI news anchor is in the video.
+            return True, "the AI news anchor (lip-synced) is in the video"
         if judgement and judgement.get("realistic_ai_visuals"):
             return True, "AI judgement: realistic AI visuals of real people, places or events"
         if board is None and run_dir is not None:

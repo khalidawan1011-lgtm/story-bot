@@ -33,6 +33,8 @@ from .models import Lesson
 
 
 THUMB_WIDTH, THUMB_HEIGHT = 1280, 720
+# Empty space the kids/stories bot's layouts keep at the edges (its logo sits there).
+SAFE_MARGIN = 36
 # Text may not run edge to edge or YouTube's duration badge / progress bar
 # covers it. This is the usable width for the title.
 SAFE_TEXT_WIDTH = 1130
@@ -299,6 +301,10 @@ def _is_crime_lesson(lesson: Lesson, channel=None) -> bool:
 
 def build_thumbnail_prompt(lesson: Lesson, channel=None, content_type: str = "short") -> str:
     """A 16:9 prompt about THIS video's topic, with room left for the title."""
+    if getattr(channel, "sleep_thumbnail", False):
+        from .sleep_thumbnail import art_prompt
+
+        return art_prompt(lesson)
     genre = str(getattr(channel, "genre", "kids") or "kids").lower()
     style = _GENRE_ART_STYLE.get(genre, _GENRE_ART_STYLE["kids"])
     subject = _thumbnail_subject(lesson, channel)
@@ -747,6 +753,9 @@ def _thumbnail_provider_order(channel=None) -> list[str]:
     # first; the real-world channels keep Pexels photos first.
     if genre == "kids":
         return [*lead, "openai", "cloudflare", "pollinations", "pexels"]
+    # A sleep-story channel's thumbnail is a painted scene, not a stock photo.
+    if getattr(channel, "sleep_thumbnail", False):
+        return [*lead, "cloudflare", "openai", "pollinations", "pexels"]
     return [*lead, "pexels", "cloudflare", "openai", "pollinations"]
 
 
@@ -878,9 +887,104 @@ def _title_layers(lines: list[str], font_size: int, style: dict, font_arg: str,
     return layers
 
 
+def kids_bot_style(channel) -> str | None:
+    """The kids/stories bot's layout this channel is switched to, or None.
+
+    Boolean flags in channels.json (story_thumbnail, crime_thumbnail,
+    motivation_thumbnail, trend_thumbnail, ain_thumbnail, sleep_thumbnail),
+    deliberately not thumbnail_style: that one makes a channel a topic channel
+    elsewhere (verified_facts, pipeline). None = this bot's own cards.
+    """
+    if channel is None:
+        return None
+    from .short_thumbnail import style_of
+
+    return style_of(channel)
+
+
+def _kids_bot_layout(lesson: Lesson, art_path: Path | None, output_path: Path,
+                     channel, content_type: str) -> Path | None:
+    """The kids/stories bot's layouts in its own order; None when all failed."""
+    if content_type == "short":
+        # Shorts show an upright card: a 16:9 one lost its sides (short_thumbnail.py).
+        try:
+            from .short_thumbnail import compose_short_thumbnail
+
+            return compose_short_thumbnail(lesson, art_path, output_path, channel)
+        except Exception as exc:
+            print(f"[thumbnail] upright Shorts layout failed, using the wide one: {exc}")
+    if getattr(channel, "ain_thumbnail", False):
+        try:
+            from .ain_thumbnail import compose_ain_thumbnail
+
+            return compose_ain_thumbnail(lesson, art_path, output_path, channel, content_type)
+        except Exception as exc:
+            print(f"[thumbnail] Ain layout failed: {exc}")
+        if getattr(channel, "news_thumbnail", False):
+            return None  # the framed news layout follows (compose_thumbnail)
+    for flag, module, function in (
+            ("sleep_thumbnail", "sleep_thumbnail", "compose_sleep_thumbnail"),
+            ("story_thumbnail", "history_poster_thumbnail", "compose_story_thumbnail"),
+            ("trend_thumbnail", "trend_thumbnail", "compose_trend_thumbnail"),
+            ("crime_thumbnail", "crime_thumbnail", "compose_crime_thumbnail"),
+            ("motivation_thumbnail", "motivation_thumbnail", "compose_motivation_thumbnail")):
+        if not getattr(channel, flag, False):
+            continue
+        import importlib
+
+        compose = getattr(importlib.import_module(f".{module}", __package__), function)
+        try:
+            return compose(lesson, art_path, output_path, channel, content_type)
+        except Exception as exc:
+            print(f"[thumbnail] {flag} layout failed: {exc}")
+        if flag == "crime_thumbnail":
+            # The owner wants this layout every time: once more without the
+            # photo or art, on one of the no-people backdrops.
+            try:
+                from .crime_thumbnail import backdrop
+
+                (output_path.parent / "article_photo.jpg").unlink(missing_ok=True)
+                return compose(lesson, backdrop(output_path.parent.name), output_path, channel, content_type)
+            except Exception as exc:
+                print(f"[thumbnail] crime layout failed again, using the plain one: {exc}")
+    return None
+
+
 def compose_thumbnail(lesson: Lesson, art_path: Path | None, output_path: Path,
                       channel=None, content_type: str = "short") -> Path:
-    """Burn the headline + channel badge onto the artwork at 1280x720."""
+    """Burn the headline + channel badge onto the artwork at 1280x720.
+
+    A channel with one of the kids/stories bot's layouts gets that layout and
+    then its logo (brand.stamp_logo); every other channel is unchanged.
+    """
+    if kids_bot_style(channel):
+        made = _kids_bot_layout(lesson, art_path, output_path, channel, content_type)
+        if made is None:
+            made = _plain_thumbnail(lesson, art_path, output_path, channel, content_type)
+        try:
+            from .brand import stamp_logo
+
+            stamp_logo(made, channel)
+        except Exception as exc:
+            print(f"[thumbnail] logo skipped ({exc})")
+        return made
+    made = _plain_thumbnail(lesson, art_path, output_path, channel, content_type)
+    import os
+
+    if os.getenv("THUMBNAIL_LOGO", "").strip().lower() == "all":
+        # THUMBNAIL_LOGO=all (the kids/stories bot): the logo on the plain cards too.
+        try:
+            from .brand import stamp_logo
+
+            stamp_logo(made, channel)
+        except Exception as exc:
+            print(f"[thumbnail] logo skipped ({exc})")
+    return made
+
+
+def _plain_thumbnail(lesson: Lesson, art_path: Path | None, output_path: Path,
+                     channel=None, content_type: str = "short") -> Path:
+    """This bot's own card: the framed news layout, or the headline + badge."""
     if getattr(channel, "news_thumbnail", False):
         try:
             from .news_thumbnail import compose_news_thumbnail

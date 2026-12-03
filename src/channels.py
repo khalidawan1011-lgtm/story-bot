@@ -118,12 +118,15 @@ class Channel:
     # Boolean thumbnail looks from the kids/stories bot, dispatched before
     # thumbnail_style (they are NOT topic-channel styles): the biography poster
     # (history_poster_thumbnail.py), World Trending, Crime Chronicles, Daily
-    # Motivation and the SnuggleMoon bedtime look. All off = unchanged.
+    # Motivation and the SnuggleMoon bedtime look (thumbnails.kids_bot_style). All off = unchanged.
     story_thumbnail: bool = False
     trend_thumbnail: bool = False
     crime_thumbnail: bool = False
     motivation_thumbnail: bool = False
     sleep_thumbnail: bool = False
+    # The kids/stories bot's "Ain The Explainer" news card (anchor + 3 bars,
+    # ain_thumbnail.py); with news_thumbnail too, the framed one is its fallback.
+    ain_thumbnail: bool = False
     # The lip-synced news anchor on a few scenes of each long video, made on
     # Kaggle (anchor_lipsync.py).
     anchor_lipsync: bool = False

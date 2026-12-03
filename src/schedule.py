@@ -67,8 +67,38 @@ RELEASE_BY_CHANNEL = {
 }
 
 
+def _valid_time(value) -> bool:
+    try:
+        hour, minute = str(value).strip().split(":")
+        return 0 <= int(hour) < 24 and 0 <= int(minute) < 60
+    except (ValueError, TypeError):
+        return False
+
+
+def _channel_release_times(channel_id: str, content_type: str) -> tuple[str, ...]:
+    """release_shorts / release_long from channels.json; () when not set."""
+    try:
+        from .channels import get_channel
+
+        channel = get_channel(channel_id)
+    except Exception:
+        return ()
+    times = channel.release_long if content_type == "long" else channel.release_shorts
+    if isinstance(times, str):
+        times = (times,)
+    return tuple(str(t).strip() for t in (times or ()) if _valid_time(t))
+
+
 def release_times(channel_id: str, content_type: str = "short") -> tuple[str, ...]:
-    """This channel's daily "HH:MM" (US Eastern) release times for one kind of video."""
+    """This channel's daily "HH:MM" (US Eastern) release times for one kind of video.
+
+    First the channel's own release_shorts / release_long in channels.json,
+    then RELEASE_BY_CHANNEL, then its genre's row (the other bots keep their
+    times in channels.json, so one schedule.py serves every bot).
+    """
+    own = _channel_release_times(channel_id, content_type)
+    if own:
+        return own
     if channel_id in RELEASE_BY_CHANNEL:
         shorts, longs = RELEASE_BY_CHANNEL[channel_id]
         return longs if content_type == "long" else shorts

@@ -325,7 +325,94 @@ def _with_end_call(lesson: Lesson, channel) -> Lesson:
     return dataclasses.replace(lesson, scenes=scenes)
 
 
+class QualityFailed(RuntimeError):
+    """The finished video failed its checks; it is kept as quality_failed."""
+
+    def __init__(self, message: str, job_id: str, run_dir: Path):
+        super().__init__(message)
+        self.job_id, self.run_dir = job_id, Path(run_dir)
+
+
 def run_pipeline(
+    lesson: Lesson, upload: bool = False, channel=None, content_type: str = "short",
+    queue: bool | None = None, resume_run_dir: Path | None = None,
+    is_daily: bool = False, second_chance: bool = True,
+) -> RenderedAssets:
+    """Make (and upload) one video. A video that fails its checks is not just
+    set aside: it is fixed once, the way its failure calls for (_remake_plan),
+    and the fixed copy goes through every check again. The failed copy stays in
+    the library as quality_failed, noting the copy that replaced it."""
+    try:
+        return _run_pipeline_once(lesson, upload, channel, content_type, queue, resume_run_dir, is_daily)
+    except QualityFailed as failed:
+        if not second_chance:
+            raise
+        try:
+            plan = _remake_plan(failed.run_dir, lesson, channel, content_type)
+        except Exception as exc:
+            print(f"[qa] could not plan a fix: {exc}")
+            plan = None
+        if plan is None:
+            raise
+        new_lesson, resume, how = plan
+        print(f"[qa] {failed.job_id} failed its checks; {how} and checking it again")
+        assets = run_pipeline(new_lesson, upload=upload, channel=channel, content_type=content_type,
+                              queue=queue, resume_run_dir=resume, is_daily=is_daily, second_chance=False)
+        try:
+            import sqlite3
+
+            with sqlite3.connect(settings.db_path) as conn:
+                conn.execute("UPDATE videos SET error = COALESCE(error, '') || ? WHERE job_id = ? "
+                             "AND status = 'quality_failed'",
+                             (f" | Fixed automatically ({how}): new copy {assets.job_id}", failed.job_id))
+        except Exception:
+            pass
+        return assets
+
+
+def _remake_plan(run_dir: Path, lesson: Lesson, channel, content_type: str):
+    """(lesson, resume_run_dir or None, what was done) for the second try, or None.
+
+    - only the render failed: the same script is rendered again;
+    - the map channel: its map script is written again from its source;
+    - anything else (script, facts, subtitles, title): a new script on the same
+      subject, told exactly which checks failed.
+    Footage problems never get here: the re-edit inside the run fixes those."""
+    try:
+        report = json.loads((Path(run_dir) / "qa_report.json").read_text(encoding="utf-8"))
+    except Exception:
+        report = {}
+    issues = [i for i in report.get("issues", []) if i.get("severity") in ("critical", "major")]
+    critical = {i.get("check") for i in issues if i.get("severity") == "critical"}
+    notes = "; ".join(f"[{i.get('severity')}] {i.get('message', '')} {i.get('fix', '')}".strip()
+                      for i in issues)[:1500] or "the video did not pass its quality checks"
+    run_dir = Path(run_dir)
+    if critical and critical <= {"render"}:
+        for leftover in run_dir.glob("*.mp4"):
+            leftover.unlink(missing_ok=True)
+        return lesson, run_dir, "rendered the same script again"
+    from .map_video import is_map_channel
+
+    if channel is not None and is_map_channel(channel):
+        (run_dir / "qa_notes.txt").write_text(notes, encoding="utf-8")
+        for name in ("story.json", "voice.wav", "map_silent.mp4", "video.mp4", "props.json", "props_clean.json"):
+            (run_dir / name).unlink(missing_ok=True)
+        for leftover in run_dir.glob("line_*.mp3"):
+            leftover.unlink(missing_ok=True)
+        return lesson, run_dir, "wrote the map script again from its source"
+    if channel is None or getattr(channel, "builtin", False):
+        return None
+    from .genre_topics import generate_from_prompt
+    from .lessons import load_lesson_for
+
+    prompt = (f"{lesson.title}\n\nThe last script on this subject failed the video checks: {notes}\n"
+              "Write it again on the same subject, with a new title, and fix every problem listed.")
+    key = generate_from_prompt(channel, prompt, scenes=max(8, len(lesson.scenes) or 12),
+                               long_form=content_type == "long")
+    return load_lesson_for(channel, key), None, "wrote the script again"
+
+
+def _run_pipeline_once(
     lesson: Lesson, upload: bool = False, channel=None, content_type: str = "short",
     queue: bool | None = None, resume_run_dir: Path | None = None,
     is_daily: bool = False,
@@ -507,8 +594,8 @@ def run_pipeline(
                     leftover.unlink(missing_ok=True)
             print(f"[qa] re-edit {state['attempts']}/{REEDIT_LIMIT}: scenes {', '.join(map(str, scenes))} "
                   "get their own pictures instead of unrelated footage")
-            return run_pipeline(lesson, upload=upload, channel=channel, content_type=content_type,
-                                queue=queue, resume_run_dir=run_dir, is_daily=is_daily)
+            return _run_pipeline_once(lesson, upload=upload, channel=channel, content_type=content_type,
+                                      queue=queue, resume_run_dir=run_dir, is_daily=is_daily)
     if qa.verdict == "blocked":
         quality_report = {**quality_report, "passed": False,
                           "issues": [*quality_report.get("issues", []), summary_line(qa)]}
@@ -734,9 +821,10 @@ def run_pipeline(
             shutil.rmtree(Path(facebook_video).parent, ignore_errors=True)
 
     if status == "quality_failed":
-        raise RuntimeError(
+        raise QualityFailed(
             f"Quality check failed for {job_id}: {error}. "
-            "The video was kept for review and was not added to the upload queue."
+            "The video was kept for review and was not added to the upload queue.",
+            job_id, run_dir,
         )
 
     return RenderedAssets(

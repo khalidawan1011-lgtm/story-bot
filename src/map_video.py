@@ -500,7 +500,13 @@ def build_for_pipeline(lesson, channel, run_dir: Path):
         # History needs a source: the script is written from a Wikipedia article
         # and Video QA checks every date and name against it (as on Pastveil).
         article = find_source(lesson.title)
-        story = plan(lesson.title, channel, article)
+        topic = lesson.title
+        notes = run_dir / "qa_notes.txt"
+        if notes.is_file():
+            # The last map script for this video failed its checks (pipeline._remake_plan).
+            topic += (chr(10) + "The last script on this topic failed these checks; fix every one: "
+                      + notes.read_text(encoding="utf-8")[:1500])
+        story = plan(topic, channel, article)
         story["source_url"], story["source_title"] = article.url, article.title
         # The queued topic's title is the one that was checked and chosen; the
         # planner's own retitle once turned "Invade Canada" into "Invest Canada".

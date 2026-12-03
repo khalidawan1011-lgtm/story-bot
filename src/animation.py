@@ -427,8 +427,10 @@ def apply_overlays(run_dir: Path, scene_files: list[Path], content_type: str = "
             portrait = content_type != "long"
             props = {**_size(content_type), **DOODLE, "animal": pick["animal"], "reaction": pick["reaction"],
                      "background": "transparent", "colors": ["#FFFFFF", "#FFFFFF"], "caption": "",
-                     "seconds": seconds, "x": 0.72 if portrait else 0.84, "y": 0.2 if portrait else 0.3,
-                     "size": 0.36 if portrait else 0.2}
+                     # Between the hook title (top ~30 %, also over the preview
+                     # montage, which reuses later scenes) and the captions (60 %+).
+                     "seconds": seconds, "x": 0.74 if portrait else 0.84, "y": 0.42 if portrait else 0.3,
+                     "size": 0.32 if portrait else 0.2}
             overlay = render("LottieScene", props, folder / f"{scene_file.stem}_lottie.webm", run_dir, transparent=True)
             out = scene_file.with_name(scene_file.stem + "_anim.mp4")
             subprocess.run([ffmpeg_bin(), "-y", "-v", "error", "-i", str(scene_file), "-itsoffset", "0.3",

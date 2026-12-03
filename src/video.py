@@ -804,7 +804,7 @@ def render_video(lesson: Lesson, audio_path: Path, output_path: Path, run_dir: P
     result = _render_and_join(lesson, audio_path, output_path, run_dir, scene_audio_paths, channel,
                               scene_marks, content_type, reuse_from)
     try:
-        add_end_card(result, run_dir, content_type)
+        add_end_card(result, run_dir, content_type, kids=bool(getattr(channel, "made_for_kids", False)))
     except Exception as exc:
         print(f"[video] end card skipped ({exc})")
     if settings.enable_preview and scene_audio_paths:
@@ -943,35 +943,67 @@ def add_preview(video_path: Path, run_dir: Path, title: str, first_seconds: floa
     return video_path
 
 
-def add_end_card(video_path: Path, run_dir: Path, content_type: str, seconds: float = 4.0) -> Path:
-    """A small "LIKE • SUBSCRIBE • COMMENT" tag over the last seconds, gently bobbing.
+# (word, button colour, text colour): the owner wants these on every video (2026-12-03).
+_CTA_BUTTONS = (("LIKE", "0x1e88e5", "white"), ("SHARE", "0x43a047", "white"),
+                ("SUBSCRIBE", "0xe53935", "white"), ("COMMENT", "0xfdd835", "black"))
 
-    It goes near the top, clear of the captions and of the YouTube/TikTok
-    buttons at the bottom; the narrator says the same (pipeline._with_end_call).
+
+def _cta_filters(width: int, run_dir: Path, start: float, kids: bool, top: int) -> list[str]:
+    """Coloured LIKE / SHARE / SUBSCRIBE / COMMENT buttons from `start` seconds."""
+    font = font_path()
+    font_arg = f":fontfile='{escape_filter_path(font)}'" if font else ""
+    s = min(width, 1080) / 1080   # same size on a Short and a wide video
+    size, pad, gap = int(40 * s), int(18 * s), int(16 * s)
+    # Made for kids: comments are off, so a grown-up is asked instead.
+    buttons = ((("ASK A GROWN-UP TO LIKE & SUBSCRIBE", "0xe53935", "white"),) if kids else _CTA_BUTTONS)
+    probe = run_dir / "_cta_probe.txt"
+    rows: list[list[tuple[str, str, str, int]]] = [[]]
+    used = 0
+    for word, colour, ink in buttons:
+        if font:
+            from .presenter import _text_width
+
+            probe.write_text(word, encoding="utf-8")
+            w = _text_width(probe, font, size) + 2 * pad
+        else:
+            w = int(len(word) * size * 0.62) + 2 * pad
+        if rows[-1] and used + gap + w > width * 0.9:
+            rows.append([])
+            used = 0
+        rows[-1].append((word, colour, ink, w))
+        used += (gap if used else 0) + w
+    filters, line_h = [], size + 2 * pad
+    enable = f"enable='gte(t,{start:.2f})'"
+    for r, row in enumerate(rows):
+        x = (width - (sum(w for *_x, w in row) + gap * (len(row) - 1))) // 2
+        y = top + r * (line_h + gap)
+        for index, (word, colour, ink, w) in enumerate(row):
+            file = run_dir / f"cta_{r}_{index}.txt"
+            file.write_text(word, encoding="utf-8")
+            filters.append(f"drawbox=x={x}:y={y}:w={w}:h={line_h}:color={colour}@0.95:t=fill:{enable}")
+            filters.append(f"drawtext=textfile='{escape_filter_path(str(file))}'{font_arg}:fontsize={size}:"
+                           f"fontcolor={ink}:x={x}+({w}-text_w)/2:y={y}+({line_h}-text_h)/2:{enable}")
+            x += w + gap
+    return filters
+
+
+def add_end_card(video_path: Path, run_dir: Path, content_type: str, seconds: float = 4.0,
+                 kids: bool = False) -> Path:
+    """LIKE / SHARE / SUBSCRIBE / COMMENT buttons over the last seconds of every video.
+
+    They sit in the upper part of the frame, clear of the captions and of the
+    YouTube/TikTok buttons; the narrator says the same (pipeline._with_end_call).
     """
     total = _audio_duration(video_path)
     if total < seconds + 6:
         return video_path
     start = total - seconds
-    text_file = run_dir / "end_card.txt"
-    text_file.write_text("LIKE  \u2022  SUBSCRIBE  \u2022  COMMENT", encoding="utf-8")
-    font = font_path()
-    font_arg = f":fontfile='{escape_filter_path(font)}'" if font else ""
-    _, H = _dimensions(content_type)
-    size, y = (50, int(H * 0.16)) if content_type == "short" else (38, int(H * 0.08))
-    vf = (
-        f"drawtext=textfile='{escape_filter_path(str(text_file))}'{font_arg}:fontsize={size}:"
-        f"fontcolor=white:box=1:boxcolor=0xe53935@0.95:boxborderw=22:"
-        f"x=(w-text_w)/2:y={y}+10*sin(2*PI*1.6*(t-{start:.2f})):"
-        f"enable='gte(t,{start:.2f})':alpha='min(1,(t-{start:.2f})/0.3)'"
-    )
+    W, H = _dimensions(content_type)
+    top = int(H * 0.14) if content_type == "short" else int(H * 0.08)
     out = run_dir / "with_end_card.mp4"
-    quality = _quality()
-    subprocess.run([
-        ffmpeg_bin(), "-y", "-v", "error", "-i", str(video_path), "-vf", vf,
-        "-c:v", "libx264", "-preset", quality["preset"], "-crf", quality["crf"],
-        "-c:a", "copy", "-movflags", "+faststart", str(out),
-    ], check=True)
+    subprocess.run([ffmpeg_bin(), "-y", "-v", "error", "-i", str(video_path),
+                    "-vf", ",".join(_cta_filters(W, run_dir, start, kids, top)),
+                    *_video_encode_args(), "-c:a", "copy", "-movflags", "+faststart", str(out)], check=True)
     out.replace(video_path)
     return video_path
 

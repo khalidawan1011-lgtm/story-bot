@@ -720,6 +720,12 @@ def build_for_pipeline(lesson, channel, run_dir: Path, content_type: str = "shor
         voice(story, run_dir, str(getattr(channel, "voice", "") or VOICE))
         story_file.write_text(json.dumps(story, indent=1, ensure_ascii=False), encoding="utf-8")
         render(story, geo, run_dir, video)
+        try:  # LIKE / SHARE / SUBSCRIBE / COMMENT on every video (owner, 2026-12-03)
+            from .video import add_end_card
+
+            add_end_card(video, run_dir, "long" if content_type == "long" else "short")
+        except Exception as exc:
+            print(f"[map] end buttons left out: {exc}")
     key = lesson.topic_key
     scenes = [Scene(label=f"Part {n}", line=line["text"], image=f"assets/generated/{key}_{n:02}.jpg",
                     image_prompt=f"{line['text']}, {getattr(channel, 'image_style', '')}")

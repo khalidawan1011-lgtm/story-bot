@@ -316,13 +316,15 @@ def _connected(channel) -> bool:
 
 
 _END_CALL = {
-    "en": "If you enjoyed this, hit like, subscribe for more, and tell us in the comments what you think.",
-    "sleep": "If this story helped you rest, like it, subscribe, and tell us in the comments "
+    "en": "If you enjoyed this, hit like, share it with a friend, subscribe for more, "
+          "and tell us in the comments what you think.",
+    "sleep": "If this story helped you rest, like it, share it with someone who needs sleep, subscribe, "
+             "and tell us in the comments "
              "which story you want next. Sleep well.",
 }
 _END_CALL_UR = (
-    "Video achi lagi ho to like karein, channel subscribe karein, aur comment mein apni raye zaroor batayein.",
-    "ویڈیو اچھی لگی ہو تو لائک کریں، چینل سبسکرائب کریں، اور کمنٹ میں اپنی رائے ضرور بتائیں۔",
+    "Video achi lagi ho to like karein, share karein, channel subscribe karein, aur comment mein apni raye zaroor batayein.",
+    "ویڈیو اچھی لگی ہو تو لائک کریں، شیئر کریں، چینل سبسکرائب کریں، اور کمنٹ میں اپنی رائے ضرور بتائیں۔",
 )
 
 

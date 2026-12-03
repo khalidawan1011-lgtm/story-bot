@@ -509,9 +509,17 @@ def watch_competitors(channel) -> list[Finding]:
 
 # ------------------------------------------------------------------ run + report
 
+def guardian_enabled() -> bool:
+    """GUARDIAN=off in .env (or the GitHub repository variable) switches the Guardian off."""
+    return (os.getenv("GUARDIAN") or "on").strip().lower() not in ("off", "false", "0", "no")
+
+
 def run() -> list[str]:
     from .channels import load_channels
     from .notifier import notify
+
+    if not guardian_enabled():
+        return ["[guardian] off (GUARDIAN=off)"]
 
     found: list[Finding] = watch_runs()
     for channel in load_channels():

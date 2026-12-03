@@ -533,6 +533,24 @@ def _render_scene(scene: Scene, duration: float, output_path: Path, run_dir: Pat
             prompt = str(scene.image_prompt or scene.label)
             prompt = prompt.replace(style, fun_style) if style and style in prompt else f"{prompt}, {fun_style}"
             scene = dataclasses.replace(scene, image_prompt=prompt)
+    # A 3D space shot picked for this scene (animation.py) is its footage, fitted,
+    # graded and captioned like a stock clip. None keeps the usual footage.
+    space = None
+    if not real_photo:
+        try:
+            from .animation import space_clip
+
+            space = space_clip(output_path.stem, duration, run_dir, content_type)
+        except Exception as exc:
+            print(f"[animation] {output_path.stem}: skipped ({exc})")
+    if space:
+        try:
+            return _encode_scene(scene, duration, output_path, run_dir, audio_path, marks,
+                                 content_type, edge_fades, clip_paths=[space], cinematic=cinematic)
+        except subprocess.CalledProcessError as exc:
+            print(f"[animation] {output_path.stem}: clip failed to encode ({exc}); using the usual footage")
+            output_path.unlink(missing_ok=True)
+            (run_dir / "animation" / f"{output_path.stem}.json").unlink(missing_ok=True)
     clip_path = None if (real_photo or fun) else _scene_clip(scene, duration, output_path, run_dir, channel, content_type)
     if clip_path:
         clips = [clip_path]
@@ -1000,6 +1018,14 @@ def _render_and_join(lesson: Lesson, audio_path: Path, output_path: Path, run_di
     except Exception as exc:
         print(f"[video] scene timings not saved: {exc}")
 
+    # Which scenes get a free animation, on channels that switched it on (animation.py).
+    try:
+        from .animation import plan as plan_animation
+
+        plan_animation(lesson, channel, run_dir)
+    except Exception as exc:
+        print(f"[animation] skipped: {exc}")
+
     scene_files = []
     for index, scene in enumerate(lesson.scenes, start=1):
         scene_file = run_dir / f"scene_{index:02}.mp4"
@@ -1030,6 +1056,13 @@ def _render_and_join(lesson: Lesson, audio_path: Path, output_path: Path, run_di
                             skip_hook=bool(settings.enable_preview and scene_audio_paths))
     except Exception as exc:
         print(f"[motion] skipped: {exc}")
+    # Doodle animal stickers (Lottie) over the scenes picked for them (animation.py).
+    try:
+        from .animation import apply_overlays
+
+        apply_overlays(run_dir, scene_files, content_type)
+    except Exception as exc:
+        print(f"[animation] stickers skipped: {exc}")
 
     if transition and len(scene_files) > 1:
         for attempt_transition in (transition, 0.0):

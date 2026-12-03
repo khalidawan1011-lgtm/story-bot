@@ -59,6 +59,9 @@ class Finding:
 def _conn() -> sqlite3.Connection:
     conn = sqlite3.connect(settings.db_path, timeout=30)
     conn.row_factory = sqlite3.Row
+    from .db import migrate_other_bot_tables
+
+    migrate_other_bot_tables(conn)  # older bots' layouts first (once per process)
     conn.execute("""CREATE TABLE IF NOT EXISTS guardian_findings (
         key TEXT PRIMARY KEY, channel TEXT, area TEXT, severity TEXT, title TEXT, detail TEXT,
         video_id TEXT, done TEXT, first_seen TEXT, last_seen TEXT, status TEXT DEFAULT 'open', notified INTEGER DEFAULT 0)""")

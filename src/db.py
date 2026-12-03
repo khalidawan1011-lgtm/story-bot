@@ -147,7 +147,95 @@ def connect() -> sqlite3.Connection:
     if "scheduled_for" not in social_cols:
         conn.execute("ALTER TABLE social_uploads ADD COLUMN scheduled_for TEXT")
     conn.commit()
+    migrate_other_bot_tables(conn)
     return conn
+
+
+# Database files this process has already brought up to date (by path).
+_MIGRATED: set[str] = set()
+
+
+def _columns(conn: sqlite3.Connection, table: str) -> list[str]:
+    return [row[1] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()]
+
+
+def migrate_other_bot_tables(conn: sqlite3.Connection, force: bool = False) -> list[str]:
+    """Bring tables written by the older studio / kids bots to this bot's layout.
+
+    Idempotent and additive: nothing is dropped. A table this bot cannot use
+    as it stands is renamed to <name>_legacy and this bot creates a fresh one
+    (rows the new layout can hold are copied in). Runs once per database per
+    process; returns what it changed (empty when nothing needed doing).
+
+    - guardian_findings with K's "watcher" / "resolved_at" columns: adds
+      area (copied from watcher), video_id and status (resolved when
+      resolved_at is set).
+    - guardian_actions with K's "key" / "title" columns (status has no
+      'pending' default there): renamed to guardian_actions_legacy; the rows
+      are copied with summary = title, and K's still-pending ones become
+      "expired" so an old payload is never run by this bot's Guardian.
+    - seo_changes in the studio bot's layout ("parts", "before_json" ...):
+      renamed to seo_changes_legacy; seo_data creates this bot's table.
+    """
+    try:
+        key = str(Path(conn.execute("PRAGMA database_list").fetchone()[2] or ":memory:").resolve())
+    except Exception:
+        key = ""
+    if key and key in _MIGRATED and not force:
+        return []
+    done: list[str] = []
+    tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+
+    if "guardian_findings" in tables:
+        cols = _columns(conn, "guardian_findings")
+        if "watcher" in cols or "resolved_at" in cols:
+            if "area" not in cols:
+                conn.execute("ALTER TABLE guardian_findings ADD COLUMN area TEXT")
+                if "watcher" in cols:
+                    conn.execute("UPDATE guardian_findings SET area = watcher WHERE area IS NULL")
+                done.append("guardian_findings.area")
+            if "video_id" not in cols:
+                conn.execute("ALTER TABLE guardian_findings ADD COLUMN video_id TEXT")
+                done.append("guardian_findings.video_id")
+            if "status" not in cols:
+                conn.execute("ALTER TABLE guardian_findings ADD COLUMN status TEXT DEFAULT 'open'")
+                if "resolved_at" in cols:
+                    conn.execute("UPDATE guardian_findings SET status = CASE WHEN resolved_at IS NULL "
+                                 "OR resolved_at = '' THEN 'open' ELSE 'resolved' END")
+                done.append("guardian_findings.status")
+
+    if "guardian_actions" in tables:
+        cols = _columns(conn, "guardian_actions")
+        if "summary" not in cols and ("title" in cols or "key" in cols):
+            legacy = "guardian_actions_legacy"
+            if legacy in tables:
+                legacy = f"guardian_actions_legacy_{datetime.now(timezone.utc):%Y%m%d%H%M%S}"
+            conn.execute(f"ALTER TABLE guardian_actions RENAME TO {legacy}")
+            conn.execute("""CREATE TABLE guardian_actions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT, kind TEXT, payload TEXT, summary TEXT,
+                status TEXT DEFAULT 'pending', created_at TEXT, decided_at TEXT, result TEXT)""")
+            title = "title" if "title" in cols else "kind"
+            conn.execute(f"""INSERT INTO guardian_actions
+                (id, channel, kind, payload, summary, status, created_at, decided_at, result)
+                SELECT id, channel, kind, payload, {title},
+                       CASE WHEN status IS NULL OR status = 'pending' THEN 'expired' ELSE status END,
+                       created_at, decided_at, result FROM {legacy}""")
+            done.append(f"guardian_actions -> {legacy}")
+
+    if "seo_changes" in tables:
+        cols = _columns(conn, "seo_changes")
+        if "fields" not in cols and ("parts" in cols or "before_json" in cols):
+            legacy = "seo_changes_legacy"
+            if legacy in tables:
+                legacy = f"seo_changes_legacy_{datetime.now(timezone.utc):%Y%m%d%H%M%S}"
+            conn.execute(f"ALTER TABLE seo_changes RENAME TO {legacy}")
+            done.append(f"seo_changes -> {legacy}")
+
+    if done:
+        conn.commit()
+    if key:
+        _MIGRATED.add(key)
+    return done
 
 
 def save_video(

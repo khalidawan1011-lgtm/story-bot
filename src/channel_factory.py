@@ -49,6 +49,7 @@ VISUALS = {
     "stock": "Real video clips (Pexels, free)",
     "cartoon": "Animated cartoon pictures (free)",
     "still": "AI pictures with camera movement",
+    "stick": "Stick-figure animation drawn in code (free, no footage)",
 }
 
 _RESERVED_IDS = {"kids", "crime", "love", "horror", "motivation", "trending", "new", "all"}

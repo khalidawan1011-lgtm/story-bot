@@ -500,9 +500,18 @@ def _run_pipeline_once(
             write_subject(run_dir, unquote(article.rsplit("/", 1)[-1]).replace("_", " ") if article else "")
 
     from .map_video import build_for_pipeline, is_map_channel
+    from .stick_video import is_stick_channel
 
     map_channel = is_map_channel(channel)
-    if map_channel:
+    if channel is not None and is_stick_channel(channel):
+        # The stick-figure channel (stick_video.py): the lesson's own script,
+        # drawn beat by beat; thumbnail, SEO, QA and upload are shared.
+        from .stick_video import build_for_pipeline as build_stick
+
+        map_channel = True  # skips the picture/footage render below, as for the map channel
+        lesson, video_path, audio_path, scene_audio_paths = build_stick(
+            lesson, channel, run_dir, content_type=content_type)
+    elif map_channel:
         # The map channel (map_video.py): its own script, map animation, voice
         # and music; everything after this (thumbnail, SEO, QA, upload) is shared.
         # A long video is an 8-10 minute 16:9 documentary in chapters (MapStoryWide).

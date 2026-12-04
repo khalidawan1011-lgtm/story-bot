@@ -36,6 +36,10 @@ class Channel:
     # Empty on the original channels, which keep their built-in genre settings.
     tone: str = ""
     keywords: tuple = ()
+    # How scenes are pictured (channel_factory.VISUALS): "stock", "cartoon",
+    # "still"; "map" draws the story on a satellite map (map_video.py) and
+    # "stick" draws every sentence as chalk stick figures on a black board
+    # (stick_video.py; pair it with "thumbnail_style": "stick").
     visuals: str = ""
     # Picture style for the lines no camera can film (a joke, "if your dog could
     # talk"): those scenes are drawn in this style instead of stock footage, on
@@ -77,7 +81,8 @@ class Channel:
     # On for every channel but the preschool one; "story_arc": false turns it off.
     story_arc: bool = True
     # The look of a topic channel's thumbnail: "space" (space_thumbnail.py) or
-    # "earth" (earth_thumbnail.py); empty keeps the ordinary one.
+    # "earth" (earth_thumbnail.py), "stick" (stick_thumbnail.py: chalk stick
+    # figures and a 2-4 word handwritten headline); empty keeps the ordinary one.
     thumbnail_style: str = ""
     # Where scene clips come from, in order: "nasa", "commons", "pexels",
     # "pixabay" (clip_sources.py); empty = Pexels then Pixabay.

@@ -4,7 +4,8 @@ import {
 } from "remotion";
 
 // A history story told on a satellite map (src/map_video.py writes the props).
-// Every map layer lives in the basemap's own pixels inside ONE camera div, so
+// Every map layer lives in the basemap's own pixels under ONE camera transform
+// (the same translate + scale on the imagery div and on the vector SVG), so
 // borders, labels, arrows and icons always stay on the map while the camera moves.
 //
 // Motion, besides the camera: borders draw themselves on, a new colour spreads
@@ -22,9 +23,11 @@ type Line = {
 };
 type Cam = { x: number; y: number; s: number };
 type Shape = { d: string; label: [number, number]; size: number };
+// A sharper piece of satellite imagery for the close-ups, placed in basemap pixels.
+type Detail = { file: string; x: number; y: number; w: number; h: number };
 export type MapProps = {
   title: string; seconds: number; lines: Line[]; colors: Record<string, string>;
-  basemap: { w: number; h: number }; shapes: Record<string, Shape>; overview: Cam; cams: Cam[];
+  basemap: { w: number; h: number }; details?: Detail[]; shapes: Record<string, Shape>; overview: Cam; cams: Cam[];
   clean?: boolean; // map only: no title, captions or year (the thumbnail's background)
   wide?: boolean; // the 1920x1080 long video (MapStoryWide)
 };
@@ -370,20 +373,36 @@ export const MapStory: React.FC<MapProps> = (p) => {
     }
   }
 
+  // The camera: basemap pixel (x, y) lands on screen at (tx + x * s, ty + y * s).
+  const tx = W / 2 - cam.x * s + shakeX;
+  const ty = H / 2 - cam.y * s + shakeY;
   const titleOpacity = interpolate(t, [0.2, 0.6, 2.6, 3.1], [0, 1, 1, 0], clamp);
   const outro = p.lines[p.lines.length - 1].end;
 
   return (
     <AbsoluteFill style={{ backgroundColor: "#0B2545", overflow: "hidden" }}>
       <style>{font}</style>
+      {/* The satellite picture: the overview basemap, with sharper close-up
+          pieces (details) on top where the camera zooms in. No will-change:
+          a promoted layer keeps the raster scale of an earlier frame and is
+          then upscaled (blurry) when the camera zooms in. */}
       <div style={{
         position: "absolute", left: 0, top: 0, width: p.basemap.w, height: p.basemap.h,
-        transformOrigin: "0 0", willChange: "transform",
-        transform: `translate(${W / 2 - cam.x * s + shakeX}px, ${H / 2 - cam.y * s + shakeY}px) scale(${s})`,
+        transformOrigin: "0 0", transform: `translate(${tx}px, ${ty}px) scale(${s})`,
       }}>
         <Img src={staticFile("basemap.jpg")} style={{ width: p.basemap.w, height: p.basemap.h, display: "block" }} />
-        <svg width={p.basemap.w} height={p.basemap.h} style={{ position: "absolute", left: 0, top: 0 }}>
-          <defs>{defs}</defs>
+        {(p.details || []).map((d) => (
+          <Img key={d.file} src={staticFile(d.file)} style={{
+            position: "absolute", left: d.x, top: d.y, width: d.w, height: d.h, display: "block",
+          }} />
+        ))}
+      </div>
+      {/* Every vector layer (fills, borders, arrows, labels, icons) is drawn by
+          ONE frame-sized SVG with the camera as an SVG transform, so it is
+          rasterised at the output resolution at every zoom. */}
+      <svg width={W} height={H} style={{ position: "absolute", left: 0, top: 0, overflow: "hidden" }}>
+        <defs>{defs}</defs>
+        <g transform={`translate(${tx} ${ty}) scale(${s})`}>
           {/* Fake shadow under the filled countries (no SVG filters: too slow). */}
           {Object.keys(fills).filter((n) => fills[n].color !== "none" && p.shapes[n]).map((n) => (
             <path key={`s-${n}`} d={p.shapes[n].d} fill="#000" fillOpacity={0.22} transform={`translate(${5 / s} ${7 / s})`} />
@@ -403,8 +422,8 @@ export const MapStory: React.FC<MapProps> = (p) => {
           })}
           {arrows}
           {marks}
-        </svg>
-      </div>
+        </g>
+      </svg>
       {/* Soft vignette keeps the eye in the middle and the captions readable. */}
       <AbsoluteFill style={{ background: "radial-gradient(ellipse at 50% 42%, rgba(0,0,0,0) 45%, rgba(0,0,0,0.55) 100%)" }} />
       <div style={{

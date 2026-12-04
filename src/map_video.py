@@ -394,6 +394,25 @@ def _fill_blank(base: Path, params: str) -> None:
     small.unlink(missing_ok=True)
 
 
+def _fetch_imagery(path: Path, box, width: int, height: int) -> None:
+    """NASA Blue Marble (GIBS WMS) for a Web Mercator box, black holes patched."""
+    x0, y0, x1, y1 = box
+    params = urllib.parse.urlencode({
+        "SERVICE": "WMS", "REQUEST": "GetMap", "VERSION": "1.3.0",
+        "LAYERS": "BlueMarble_ShadedRelief_Bathymetry", "STYLES": "", "CRS": "EPSG:3857",
+        "BBOX": f"{x0},{y0},{x1},{y1}", "WIDTH": width, "HEIGHT": height, "FORMAT": "image/jpeg"})
+    urllib.request.urlretrieve(f"{GIBS}?{params}", path)
+    _fill_blank(path, params)
+
+
+PUSH = 1.035          # MapStory cameraAt: each line's camera pushes in 3.5% (Ken Burns)
+DETAIL_AIM = 1.0      # close-ups get sharper imagery above 1 screen px per basemap px
+DETAIL_MARGIN = 0.12  # imagery around a close-up's view, for the move in and the shake
+DETAIL_MAX_PX = 4096  # longest side of one close-up image (memory on the CI runners)
+DETAIL_MAX = 8        # close-up images per video (a Short needs 1-2, a long documentary up to ~7)
+DETAIL_BUDGET = 64_000_000  # imagery pixels in all close-up images together (~256 MB decoded)
+
+
 def build_geo(story: dict, out_dir: Path) -> dict:
     units = _units()
     wide = bool(story.get("wide"))
@@ -427,13 +446,7 @@ def build_geo(story: dict, out_dir: Path) -> dict:
     # keeps them sharp.
     scale = (6144 if wide else 4096) / max(x1 - x0, y1 - y0)
     bw, bh = round((x1 - x0) * scale), round((y1 - y0) * scale)
-    params = urllib.parse.urlencode({
-        "SERVICE": "WMS", "REQUEST": "GetMap", "VERSION": "1.3.0",
-        "LAYERS": "BlueMarble_ShadedRelief_Bathymetry", "STYLES": "", "CRS": "EPSG:3857",
-        "BBOX": f"{x0},{y0},{x1},{y1}", "WIDTH": bw, "HEIGHT": bh, "FORMAT": "image/jpeg"})
-    base = out_dir / "basemap.jpg"
-    urllib.request.urlretrieve(f"{GIBS}?{params}", base)
-    _fill_blank(base, params)
+    _fetch_imagery(out_dir / "basemap.jpg", (x0, y0, x1, y1), bw, bh)
 
     def px(p):
         return (p[0] - x0) * scale, (y1 - p[1]) * scale
@@ -462,8 +475,91 @@ def build_geo(story: dict, out_dir: Path) -> dict:
         cx, cy = px((c[0], c[1]))
         return {"x": round(cx, 1), "y": round(cy, 1), "s": round(frame_size(wide)[0] / (c[2] * scale), 4)}
 
-    return {"basemap": {"w": bw, "h": bh}, "shapes": shapes, "overview": cam(cams[0]),
-            "cams": [cam(c) for c in cams[1:]]}
+    geo = {"basemap": {"w": bw, "h": bh}, "shapes": shapes, "overview": cam(cams[0]),
+           "cams": [cam(c) for c in cams[1:]]}
+    details = _close_up_imagery(cams, (x0, y0, x1, y1), scale, wide, out_dir)
+    if details:
+        geo["details"] = details
+    return geo
+
+
+def _close_up_imagery(cams, box, scale, wide, out_dir: Path) -> list[dict]:
+    """Sharper satellite pieces for the close-ups the overview basemap is too coarse for.
+
+    The basemap covers every view at ~4,096 px, so when a story's overview is a
+    big region and a line zooms in on a small country (Moldova in an Eastern
+    Europe story), the close-up shows each basemap pixel 2-3 screen pixels
+    wide: soft, smeared imagery. Every close-up camera whose zoom (screen px per
+    basemap px, with the Ken Burns push) passes DETAIL_AIM gets its view, plus
+    a margin, fetched again at the resolution that camera needs; neighbouring
+    close-ups share one image. MapStory draws them over the basemap in place.
+    Returns [{"file", "x", "y", "w", "h" (basemap px), "pw", "ph" (image px)}].
+    """
+    x0, y0, x1, y1 = box
+    fw, fh = frame_size(wide)
+    need = []
+    for c in cams:
+        density = fw * PUSH / c[2]          # screen px per metre at the deepest push
+        if density / scale > DETAIL_AIM:
+            mx, my = c[2] * DETAIL_MARGIN, c[3] * DETAIL_MARGIN
+            need.append([max(x0, c[0] - c[2] / 2 - mx), max(y0, c[1] - c[3] / 2 - my),
+                         min(x1, c[0] + c[2] / 2 + mx), min(y1, c[1] + c[3] / 2 + my), density])
+    groups: list[list[float]] = []
+    for b in sorted(need, key=lambda b: -b[4]):
+        for g in groups:
+            merged = [min(g[0], b[0]), min(g[1], b[1]), max(g[2], b[2]), max(g[3], b[3]), max(g[4], b[4])]
+            if max(merged[2] - merged[0], merged[3] - merged[1]) * merged[4] <= DETAIL_MAX_PX:
+                g[:] = merged
+                break
+        else:
+            groups.append(list(b))
+    details, spent = [], 0
+    for n, (gx0, gy0, gx1, gy1, density) in enumerate(groups[:DETAIL_MAX]):
+        pw, ph = round((gx1 - gx0) * density), round((gy1 - gy0) * density)
+        if spent + pw * ph > DETAIL_BUDGET:
+            print(f"[map] close-up imagery {n} left out: over the {DETAIL_BUDGET // 1_000_000} MP budget")
+            continue
+        spent += pw * ph
+        name = f"basemap_detail_{n}.jpg"
+        try:
+            _fetch_imagery(out_dir / name, (gx0, gy0, gx1, gy1), pw, ph)
+        except Exception as exc:  # the overview basemap still covers it, only softer
+            print(f"[map] close-up imagery {n} left out: {exc}")
+            continue
+        details.append({"file": name, "x": round((gx0 - x0) * scale, 2), "y": round((y1 - gy1) * scale, 2),
+                        "w": round((gx1 - gx0) * scale, 2), "h": round((gy1 - gy0) * scale, 2),
+                        "pw": pw, "ph": ph})
+    if details:
+        sizes = ", ".join(f"{d['pw']}x{d['ph']}" for d in details)
+        print(f"[map] close-up imagery: {sizes}")
+    return details
+
+
+def publish_basemaps(geo: dict, work: Path, public: Path) -> None:
+    """Copy the basemap and its close-up pieces into Remotion's public folder."""
+    for name in ["basemap.jpg"] + [d["file"] for d in geo.get("details") or []]:
+        shutil.copy2(work / name, public / name)
+
+
+def imagery_zoom(geo: dict, wide: bool = False) -> list[dict]:
+    """How far each camera magnifies the satellite imagery: screen pixels per
+    imagery pixel at the deepest Ken Burns push, using the sharpest image
+    (basemap or close-up piece) that covers the camera's whole view. Above
+    ~1.3 the picture looks soft and smeared (Video QA, check_sharpness).
+    [{"camera": "overview" | line number (1-based), "zoom": float}]"""
+    fw, fh = frame_size(wide)
+    out = []
+    cams = [("overview", geo["overview"])] + [(n, c) for n, c in enumerate(geo.get("cams") or [], start=1)]
+    for label, c in cams:
+        s = float(c["s"]) * PUSH
+        half_w, half_h = fw / (2 * s), fh / (2 * s)
+        k = 1.0
+        for d in geo.get("details") or []:
+            if (d["x"] <= c["x"] - half_w and c["x"] + half_w <= d["x"] + d["w"]
+                    and d["y"] <= c["y"] - half_h and c["y"] + half_h <= d["y"] + d["h"]):
+                k = max(k, d["pw"] / max(1e-6, d["w"]))
+        out.append({"camera": label, "zoom": round(s / k, 3)})
+    return out
 
 
 # ------------------------------------------------------------ icons + voice
@@ -599,7 +695,7 @@ def make(topic: str, out: Path, work: Path | None = None, long_form: bool = Fals
         story_file.write_text(json.dumps(story, indent=1, ensure_ascii=False), encoding="utf-8")
         print(f"[map] plan: {len(story['lines'])} lines, saved {story_file}")
     geo = build_geo(story, work)
-    shutil.copy2(work / "basemap.jpg", public / "basemap.jpg")
+    publish_basemaps(geo, work, public)
     font = REMOTION_DIR / "public" / "ArchivoBlack-Regular.ttf"
     shutil.copy2(font, public / font.name)
     fetch_icons(story, public)
@@ -713,7 +809,7 @@ def build_for_pipeline(lesson, channel, run_dir: Path, content_type: str = "shor
     video = run_dir / "video.mp4"
     if not (video.exists() and video.stat().st_size > 100_000 and "seconds" in story):
         geo = build_geo(story, run_dir)
-        shutil.copy2(run_dir / "basemap.jpg", public / "basemap.jpg")
+        publish_basemaps(geo, run_dir, public)
         font = REMOTION_DIR / "public" / "ArchivoBlack-Regular.ttf"
         shutil.copy2(font, public / font.name)
         fetch_icons(story, public)

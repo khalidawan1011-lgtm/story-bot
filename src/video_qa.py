@@ -20,6 +20,10 @@ Checks:
               whose description shares nothing with its narration is flagged
   render      video + audio streams, silent audio, resolution, aspect ratio,
               codecs, duration against the narration
+  sharpness   blurry or upscaled (pixelated) pictures: for a map video, how far
+              each camera magnifies the satellite imagery (from props.json);
+              for every video, the detail of sampled frames (sharpness.py)
+              against the channel's own earlier videos
   subtitles   the subtitle text against the approved narration
   metadata    title/description repeats, hashtags, chapters against the real
               scene times, footage credits, source link
@@ -100,6 +104,7 @@ class Report:
     issues: list[Issue] = field(default_factory=list)
     storyboard: list[dict] = field(default_factory=list)
     checks_run: list[str] = field(default_factory=list)
+    measures: dict = field(default_factory=dict)   # numbers later reports compare against
 
     def add(self, issue: Issue) -> None:
         self.issues.append(issue)
@@ -443,6 +448,107 @@ def check_render(report: Report, video_path: Path, content_type: str, narration_
     return duration
 
 
+# ------------------------------------------------------------------ sharpness
+
+MAP_ZOOM_LIMIT = 1.3    # screen px per imagery px; sharp map renders stay at or under ~1.2
+MAP_DETAIL_FLOOR = 0.30  # detail ratio: sharp map renders 0.45-0.54, the 2.6x-zoomed bug 0.19
+DETAIL_FLOOR = 0.13      # any video: stock-footage channels run 0.24-0.34 (frames >= 0.16)
+BASELINE_DROP = 0.6      # below 60% of the channel's usual detail ratio
+BASELINE_MIN = 5         # earlier reports needed before the channel's own baseline is used
+
+
+def _map_props(run_dir: Path) -> dict | None:
+    try:
+        props = json.loads((Path(run_dir) / "props.json").read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    return props if isinstance(props, dict) and props.get("basemap") and props.get("cams") else None
+
+
+def _channel_baseline(channel_id: str, limit: int = 30) -> float | None:
+    """The median detail ratio of the channel's recent videos (from earlier QA reports)."""
+    if not Path(settings.db_path).exists():
+        return None
+    try:
+        conn = _conn()
+        try:
+            rows = conn.execute("SELECT report FROM video_qa WHERE channel = ? ORDER BY id DESC LIMIT ?",
+                                (channel_id, limit)).fetchall()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return None
+    values = []
+    for (raw,) in rows:
+        try:
+            value = (json.loads(raw or "{}").get("measures") or {}).get("sharpness")
+        except ValueError:
+            continue
+        if isinstance(value, (int, float)):
+            values.append(float(value))
+    if len(values) < BASELINE_MIN:
+        return None
+    values.sort()
+    return values[len(values) // 2]
+
+
+def check_map_zoom(report: Report, run_dir: Path) -> None:
+    """A map video: no camera may magnify the satellite imagery much past 1:1."""
+    props = _map_props(run_dir)
+    if props is None:
+        return
+    from .map_video import imagery_zoom
+
+    report.checks_run.append("map_zoom")
+    zooms = imagery_zoom(props, bool(props.get("wide")))
+    report.measures["map_zoom"] = max(z["zoom"] for z in zooms)
+    over = [z for z in zooms if z["zoom"] > MAP_ZOOM_LIMIT]
+    if not over:
+        return
+    worst = max(over, key=lambda z: z["zoom"])
+    lines = props.get("lines") or []
+    line = worst["camera"] if isinstance(worst["camera"], int) else None
+    at = lines[line - 1].get("start") if line and line <= len(lines) else None
+    where = ", ".join(f"line {z['camera']}" if isinstance(z["camera"], int) else "the overview" for z in over[:8])
+    report.add(Issue("sharpness", "review",
+                     f"The map is magnified up to {worst['zoom']:.1f}x on {len(over)} camera(s): the satellite "
+                     "picture shows each imagery pixel as several screen pixels, so it looks blurry and pixelated.",
+                     "Fetch sharper close-up imagery for those views (map_video build_geo details) or frame "
+                     "them wider; then render again.", line, at,
+                     f"screen px per imagery px > {MAP_ZOOM_LIMIT} at {where}"
+                     + (f" (+{len(over) - 8} more)" if len(over) > 8 else "")))
+
+
+def check_sharpness(report: Report, video_path: Path, run_dir: Path, channel) -> None:
+    """Sampled frames of the finished video: blurry or upscaled pictures."""
+    from .sharpness import measure
+
+    report.checks_run.append("sharpness")
+    result = measure(Path(video_path))
+    median = result["median"]
+    if median is None:
+        return
+    report.measures["sharpness"] = median
+    is_map = _map_props(run_dir) is not None
+    floor = MAP_DETAIL_FLOOR if is_map else DETAIL_FLOOR
+    baseline = _channel_baseline(getattr(channel, "id", "kids") if channel else "kids")
+    why = f"floor {floor}"
+    if baseline is not None and baseline * BASELINE_DROP > floor:
+        floor, why = round(baseline * BASELINE_DROP, 3), f"{BASELINE_DROP:.0%} of this channel's usual {baseline:.2f}"
+    soft = [f for f in result["frames"] if f["ratio"] < floor]
+    evidence = (f"detail ratio median {median:.2f} ({why}); soft frames at "
+                + ", ".join(f"{_clock(f['at'])} ({f['ratio']:.2f})" for f in soft[:6]))
+    if median < floor:
+        report.add(Issue("sharpness", "review" if is_map else "major",
+                         f"The picture is blurry or pixelated in {len(soft)} of {result['judged']} sampled frames.",
+                         "Look at those moments; render from sharper sources (higher-resolution imagery or "
+                         "footage, no upscaling) and render again.", None, soft[0]["at"] if soft else None, evidence))
+    elif sum(f["ratio"] < floor * 0.75 for f in result["frames"]) >= max(2, result["judged"] // 3):
+        report.add(Issue("sharpness", "minor",
+                         f"{len(soft)} of {result['judged']} sampled frames look blurry or pixelated.",
+                         "Check those moments for upscaled or out-of-focus pictures.", None, soft[0]["at"], evidence))
+
+
 # ------------------------------------------------------------------ subtitles
 
 def check_subtitles(report: Report, srt_path: Path | None, lesson) -> None:
@@ -654,6 +760,15 @@ def run_qa(lesson, channel, content_type: str, video_path: Path, run_dir: Path, 
         duration = check_render(report, Path(video_path), content_type, narration_seconds)
     except Exception as exc:
         report.add(Issue("render", "critical", f"The render could not be inspected: {exc}", "Render again."))
+    for name, check in (
+        ("map_zoom", lambda: check_map_zoom(report, run_dir)),
+        ("sharpness", lambda: check_sharpness(report, Path(video_path), run_dir, channel)),
+    ):
+        try:
+            check()
+        except Exception as exc:  # a measuring problem never blocks a video
+            report.add(Issue("sharpness", "minor", f"The {name} check could not run: {exc}",
+                             "Look at the close-ups before publishing."))
     try:
         check_metadata(report, metadata, lesson, channel, run_dir, starts, duration, content_type)
     except Exception as exc:

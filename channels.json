@@ -36,7 +36,9 @@
         "emerging technology"
       ],
       "visuals": "still",
-      "animation": ["space"],
+      "animation": [
+        "space"
+      ],
       "ideas": [
         "What Will the World Look Like in 2050?",
         "7 Technologies That Could Transform Life by 2040",
@@ -151,7 +153,9 @@
         "animal cartoon"
       ],
       "visuals": "wildlife",
-      "animation": ["animals"],
+      "animation": [
+        "animals"
+      ],
       "ideas": [
         "Do Animals Know When It's Their Birthday?",
         "Why Don't Animals Get Bored Like We Do?",
@@ -229,6 +233,98 @@
       ],
       "clip_memory_days": 30,
       "strict_clip_match": true
+    },
+    {
+      "id": "socially_sketched",
+      "name": "Socially Sketched",
+      "genre": "social psychology",
+      "builtin": false,
+      "lessons_file": "data/socially_sketched_lessons.json",
+      "voice": "en-US-ChristopherNeural",
+      "made_for_kids": false,
+      "privacy": "public",
+      "category_id": "27",
+      "seo_suffix": "| Socially Sketched",
+      "image_style": "simple hand-drawn stick figures drawn in white chalk lines on a pure black background, one bright yellow accent detail, minimal doodle explainer style, flat, no shading, no realistic people, lots of empty black space",
+      "client_secret": "client_secret_socially_sketched.json",
+      "token": "token_socially_sketched.json",
+      "topics_per_day": 3,
+      "slot": 4,
+      "language": "en",
+      "tone": "Warm, curious and practical, like a smart friend explaining people. Every script turns one everyday social situation (a text left on read, an awkward silence, a friend who interrupts) into a clear psychology idea, names the real research or effect behind it in plain words, and ends with one thing the viewer can do today. Respectful: never manipulation tricks, never 'dark psychology', never shaming anyone. Short sentences, second person ('you'), light humour.",
+      "keywords": [
+        "psychology",
+        "social skills",
+        "social psychology",
+        "psychology facts",
+        "human behavior",
+        "how to be more confident",
+        "how to stop being awkward",
+        "conversation tips",
+        "body language",
+        "why do people",
+        "stick figure animation",
+        "self improvement",
+        "overthinking",
+        "introvert tips",
+        "how to make friends",
+        "people skills"
+      ],
+      "visuals": "stick",
+      "ideas": [
+        "If Someone Leaves You on Read",
+        "If Someone Interrupts You Every Time You Talk",
+        "If Your Friend Only Calls When They Need Something",
+        "If Someone Mocks You in Front of Everyone",
+        "If You Freeze When Someone Says Hi",
+        "If Someone Copies Your Body Language",
+        "If Your Crush Suddenly Goes Quiet",
+        "If You Replay Embarrassing Moments at Night",
+        "If Someone Remembers Your Name After One Meeting",
+        "If Someone Never Asks You Questions Back",
+        "Why Some People Are Instantly Easy to Talk To",
+        "The Spotlight Effect: Nobody Is Watching You As Much As You Think",
+        "Why Awkward Silences Feel So Loud (And How to Fix Them)",
+        "How to Leave a Conversation Without Being Rude",
+        "Why Making Friends as an Adult Feels So Hard",
+        "How Confident People Enter a Room (Without Trying Too Hard)",
+        "Why We Like People Who Ask Us Questions",
+        "How to Stop Overthinking What You Said",
+        "The Psychology of People Who Are Always Calm",
+        "How to Talk to Anyone Without Feeling Awkward"
+      ],
+      "topic": "Why do some people instantly feel easy to talk to? Why does an awkward silence feel so loud? And why do we remember the one embarrassing thing we said in 2014? Socially Sketched explains the hidden p",
+      "long_days": [
+        "Mon",
+        "Wed",
+        "Fri"
+      ],
+      "created_by": "factory",
+      "created_at": "2026-12-05T00:14:47",
+      "long_scenes": 32,
+      "release_shorts": [
+        "08:00",
+        "13:00",
+        "19:00"
+      ],
+      "release_long": [
+        "17:00"
+      ],
+      "early_subscribe_call": true,
+      "music_mood": "calm",
+      "description_footer": "Educational content based on published psychology research, made simple. It is not medical or professional advice. Animations are made with the help of AI tools and checked before upload.",
+      "competitors": [
+        "https://www.youtube.com/@thatguytalk",
+        "https://www.youtube.com/@mindzen-x",
+        "https://www.youtube.com/@unlockthemindyt",
+        "https://www.youtube.com/@roarwithinyt",
+        "https://www.youtube.com/@theyanexplainer",
+        "https://www.youtube.com/@drawnofus",
+        "https://www.youtube.com/@decoded_others"
+      ],
+      "growth": true,
+      "verified_facts": false,
+      "thumbnail_style": "stick"
     }
   ]
 }

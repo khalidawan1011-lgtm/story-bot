@@ -16,7 +16,9 @@ logins, channels.json, data or database). "Update all bots" runs
 scripts/sync_bots.py for every other bot: a dry run first, Apply per bot (with
 the script's own backup). The hub never commits and never pushes.
 
-    python hub.py [--port 8100] [--master D:\\path\\to\\master] [--no-browser]
+    python hub.py [--port 8100] [--master D:\\path\\to\\master] [--no-browser] [--start-all]
+
+Start with Windows: `python scripts/hub_autostart.py` (undo: `--remove`).
 """
 from __future__ import annotations
 
@@ -214,7 +216,9 @@ def start_bot(b: dict) -> str:
         # stops every bot it started, as closing START_DASHBOARD's window did.
         PROCS[b["id"]] = subprocess.Popen(
             [_python_for(b), "web_dashboard.py"], cwd=str(folder), env=_child_env(b),
-            stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+            stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+            # Started at Windows sign-in (pythonw, no console): no black window per bot.
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if WIN and sys.stdout is None else 0)
         log.close()
         return f"Starting {b['name']} on port {b['port']}..."
 
@@ -701,14 +705,32 @@ def main() -> int:
     parser.add_argument("--port", type=int, help="Hub port (default 8100, or HUB_PORT).")
     parser.add_argument("--master", help="First run only: the master bot's folder.")
     parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--start-all", action="store_true",
+                        help="Start every bot's dashboard as soon as the hub is up (used at Windows sign-in).")
     args = parser.parse_args()
+    if sys.stdout is None or sys.stderr is None:
+        # pythonw (Windows sign-in): no console, so the hub writes to its own log.
+        LOGS.mkdir(parents=True, exist_ok=True)
+        sys.stdout = sys.stderr = open(LOGS / "hub.log", "a", encoding="utf-8", buffering=1)
     if args.master:
         os.environ["STORY_BOT_HUB_MASTER"] = str(Path(args.master).resolve())
     reg = load_registry()
     HUB_PORT = args.port or int(os.getenv("HUB_PORT") or reg.get("hub_port") or DEFAULT_HUB_PORT)
     if not _port_free(HUB_PORT):
+        # Already running (e.g. started at sign-in): just show it.
         print(f"Port {HUB_PORT} is already in use: the Bot Hub is probably already open at http://127.0.0.1:{HUB_PORT}")
-        return 1
+        if not args.no_browser:
+            import webbrowser
+            webbrowser.open(f"http://127.0.0.1:{HUB_PORT}")
+        return 0
+    if args.start_all:
+        def _start_everything() -> None:
+            for b in bots():
+                try:
+                    print(start_bot(b))
+                except Exception as exc:
+                    print(f"[hub] {b.get('name')}: not started ({exc})")
+        threading.Thread(target=_start_everything, daemon=True).start()
     print(f"Bot Hub: http://127.0.0.1:{HUB_PORT}   (bots list: {REGISTRY})")
     print("Close this window to stop the hub and every bot it started.")
     if not args.no_browser:

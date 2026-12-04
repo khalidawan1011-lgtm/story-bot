@@ -20,11 +20,11 @@ from pathlib import Path
 
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
-from flask import Flask, request, redirect, url_for, send_file, render_template_string, flash, jsonify, abort
+from flask import Flask, request, redirect, url_for, send_file, render_template_string, flash, jsonify, abort, session
 
 from src.config import dashboard_automation_on, set_dashboard_automation, settings
 from src.channels import load_channels, get_channel
-from src import channel_factory, github_identity, setup_guide, slots
+from src import api_registry, channel_factory, github_identity, setup_guide, slots
 from src.language import LANGUAGES
 from src.daily_runner import (
     run_daily_batch, run_long_batch, run_long_video, run_offline_buffer,
@@ -373,6 +373,7 @@ def home():
         social=social_accounts.public_status(ch.id), social_uploads=social_uploads_for_channel(ch.id),
         github=github_identity.identity(),
         bot_api=_bot_api_view(),
+        apis=_api_view(),
         qa=_qa_view(),
         guardian=_guardian_view(),
         queue=_queue_view(ch),
@@ -2723,6 +2724,62 @@ def pexels_key_save():
     return redirect(url_for("home", channel=ch.id))
 
 
+# ------------------------------------------------------------------ API Connections tab
+def _api_csrf() -> str:
+    """A per-session token the API Connections forms must send back (X-CSRF-Token)."""
+    import secrets as _secrets
+
+    token = session.get("api_csrf")
+    if not token:
+        token = session["api_csrf"] = _secrets.token_urlsafe(24)
+    return token
+
+
+def _api_csrf_ok() -> bool:
+    import hmac
+
+    sent = request.headers.get("X-CSRF-Token", "")
+    want = session.get("api_csrf", "")
+    origin = request.headers.get("Origin", "")
+    same_origin = not origin or origin.rstrip("/") == request.host_url.rstrip("/")
+    return bool(want) and hmac.compare_digest(sent, want) and same_origin
+
+
+def _api_view() -> dict:
+    return {"groups": api_registry.static_view(), "csrf": _api_csrf()}
+
+
+@app.get("/api-connections/status")
+def api_connections_status():
+    force = request.args.get("force") == "1"
+    only = [request.args["only"]] if request.args.get("only") in api_registry.BY_ID else None
+    res = api_registry.results(force=force, only=only)
+    keys = {s.id: s.masked() for s in api_registry.SERVICES if not only or s.id in only}
+    return jsonify({"results": res, "keys": keys,
+                    "summary": api_registry.summary(api_registry.results()) if not only else None})
+
+
+@app.post("/api-connections/save")
+def api_connections_save():
+    if not _api_csrf_ok():
+        return jsonify({"error": "This page is out of date. Reload it and try again."}), 403
+    service_id = request.form.get("service", "")
+    try:
+        values = api_registry.clean_values(service_id, request.form)
+        _set_env(values)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except OSError as exc:
+        return jsonify({"error": api_registry.scrub(f"Could not write .env: {exc}")}), 500
+    api_registry.forget(service_id)
+    result = api_registry.results(only=[service_id]).get(service_id, {})
+    return jsonify({
+        "result": result, "keys": api_registry.BY_ID[service_id].masked(),
+        "summary": api_registry.summary(api_registry.results()),
+        "message": "Saved in .env on this PC. GitHub runs get it only after you press Send to GitHub.",
+    })
+
+
 @app.route("/status")
 def status():
     return jsonify(JOBS)
@@ -3002,6 +3059,18 @@ PAGE = r"""
   button.green{background:linear-gradient(135deg,#2fbf71,#20a35c)}
   button.red{background:linear-gradient(135deg,#ff6b6b,#e03131)}
   button.sm{padding:7px 11px;font-size:13px}button:hover{filter:brightness(1.08)}button:disabled{opacity:.62;cursor:not-allowed;filter:none}
+  .api-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px}
+  .api-card{padding:15px;display:flex;flex-direction:column;gap:6px}
+  .api-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.api-top b{font-size:15px}
+  .api-dot{width:11px;height:11px;border-radius:50%;background:#59607e;flex:none;box-shadow:0 0 0 3px rgba(255,255,255,.04)}
+  .api-dot.ok,.api-dot.nokey{background:var(--ok)}.api-dot.fail,.api-dot.warn{background:var(--warn)}.api-dot.unset{background:#6b7290}
+  .api-dot.checking{background:#3a4166;animation:apipulse 1s infinite alternate}@keyframes apipulse{to{opacity:.35}}
+  .api-state{margin-left:auto;font-size:12px}.api-acct{font-weight:600;color:#dfe5ff;word-break:break-word}
+  .api-detail.fail,.api-detail.warn{color:var(--warn)}
+  .api-rows div{font-size:12.5px;color:var(--muted);display:flex;gap:6px;align-items:baseline}.api-rows .api-dot{width:8px;height:8px}
+  .api-card input[type=password],.api-card input[type=text]{background:#12162a;border:1px solid var(--line);color:var(--text);padding:8px 10px;border-radius:9px;font:inherit;flex:1;min-width:180px}
+  .api-card details summary{cursor:pointer;color:var(--accent);font-size:13px}
+  .api-ur{color:#c9b8ff;font-size:12.5px}.api-msg{font-size:12.5px}
   .chip{display:inline-block;padding:2px 9px;border-radius:6px;background:#2a3152;color:#c7cff0;font-size:12px;margin-left:6px}
   .flash{padding:12px 16px;border-radius:12px;margin-bottom:14px;border:1px solid}
   .flash.ok{background:#12301f;border-color:#1f6b45;color:#a9f0cd}.flash.error{background:#331617;border-color:#7a2b2f;color:#ffb9bd}
@@ -3298,6 +3367,7 @@ PAGE = r"""
     <button type="button" data-section="guardian">🛡 Guardian</button>
     <button type="button" data-section="videoqa">✅ Video QA</button>
     <button type="button" data-section="botapi">🔑 Bot API</button>
+    <button type="button" data-section="apis">🔑 API Connections</button>
   </nav>
 
   <section class="dash-section active" id="section-overview">
@@ -4868,6 +4938,130 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
     {% else %}<div class="muted" style="margin-top:10px">No bots connected yet.</div>{% endfor %}
   </div>
   </section>
+  <section class="dash-section" id="section-apis">
+  <div class="section-head"><h2>🔑 API Connections</h2><div class="muted">Every outside service the bot uses, for all channels: is it connected and working?</div></div>
+  <div class="card" style="margin-bottom:14px">
+    <div class="row" style="justify-content:space-between">
+      <div><span id="api-summary" style="font-size:20px;font-weight:700">Checking…</span>
+        <div id="api-missing" class="hint" style="color:var(--warn)"></div></div>
+      <div class="row">
+        <button class="ghost sm" type="button" id="api-recheck" onclick="apiLoad(true)">↻ Check again</button>
+        <form method="post" action="/github-sync" onsubmit="return confirm('Send keys, logins and channels on this PC to GitHub?')"><input type="hidden" name="channel" value="{{ch.id}}"><button class="green sm" type="submit">⬆ Send to GitHub</button></form>
+      </div>
+    </div>
+    <div class="hint" style="margin-top:8px">Keys saved here go into <code>.env</code> on this PC. The GitHub daily runs get them only after you press <b>Send to GitHub</b>.</div>
+    <div class="api-ur" style="margin-top:6px">💡 Hara = chal raha hai, peela = key lagi hai magar kaam nahi kar rahi, grey = key nahi lagi. Nayi key lagane ke baad "Send to GitHub" zaroor dabayein, warna GitHub wali daily run ko nayi key nahi milegi. Results 10 minute tak yaad rehte hain; "Check again" se foran dobara check hota hai.</div>
+  </div>
+  {% for g in apis.groups %}
+  <h2>{{g.title}}</h2>
+  <div class="api-grid">
+    {% for s in g.services %}
+    <div class="card api-card" id="api-{{s.id}}" data-api="{{s.id}}">
+      <div class="api-top"><span class="api-dot checking" data-dot></span><b>{{s.name}}</b>
+        {% if s.needs_key %}<span class="chip">{{ 'required' if s.required else 'optional' }}</span>{% endif %}
+        <span class="api-state muted" data-state>checking…</span></div>
+      <div class="hint">{{s.used_for}}</div>
+      <div class="api-acct" data-account></div>
+      <div class="api-detail hint" data-detail></div>
+      <div class="api-rows" data-rows></div>
+      <div data-keys>{% for k in s.fields %}<div class="hint"><code>{{k.name}}</code>: {% if k.set %}<code>{{k.hint}}</code>{% if k.where != '.env' %} <span class="muted">(from {{k.where}})</span>{% endif %}{% else %}<span class="muted">not set</span>{% endif %}</div>{% endfor %}</div>
+      {% if s.free_tier %}<div class="hint">💸 {{s.free_tier}}</div>{% endif %}
+      {% if s.help_ur %}<div class="api-ur">💡 {{s.help_ur}}</div>{% endif %}
+      <div class="row" style="margin-top:4px">
+        {% if s.url %}<a href="{{s.url}}" target="_blank" rel="noopener noreferrer">Get key ↗</a>{% endif %}
+        {% if s.connect_section in ['youtube','facebook','tiktok'] %}<a href="#" onclick="openPlatform('{{s.connect_section}}');return false">Open Connections →</a>
+        {% elif s.connect_section == 'system' %}<a href="#" onclick="showSection('system');return false">Open System →</a>{% endif %}
+      </div>
+      {% if s.savable %}
+      <details data-form>
+        <summary data-summary>Paste key</summary>
+        <form class="api-form" onsubmit="return apiSave(this)" autocomplete="off" style="margin-top:8px;display:flex;flex-direction:column;gap:7px">
+          <input type="hidden" name="service" value="{{s.id}}">
+          {% for k in s.fields %}<div class="row"><input type="{{ 'text' if k.name in ['CLOUDFLARE_ACCOUNT_ID','KAGGLE_USERNAME','GOOGLE_IMAGE_CX'] else 'password' }}" name="{{k.name}}" placeholder="{{k.label}}{{ ' (leave blank to keep)' if k.set else '' }}" autocomplete="off" spellcheck="false"></div>{% endfor %}
+          <div class="row"><button class="sm" type="submit">Save &amp; check</button><span class="api-msg muted" data-msg></span></div>
+        </form>
+      </details>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+  <script>
+  (function(){
+    const CSRF={{ apis.csrf|tojson }};
+    const WORDS={ok:'connected',warn:'works, with a problem',fail:'key set but failing',unset:'not set',nokey:'no key needed',checking:'checking…'};
+    let loaded=false;
+    function setDot(el,st){el.className='api-dot '+st;}
+    function paint(id,r,keys){
+      const card=document.getElementById('api-'+id); if(!card||!r) return;
+      const st=r.status||'unset';
+      setDot(card.querySelector('[data-dot]'),st);
+      card.querySelector('[data-state]').textContent=WORDS[st]+(r.checked_at?' · '+r.checked_at:'');
+      card.querySelector('[data-account]').textContent=r.account||'';
+      const d=card.querySelector('[data-detail]'); d.textContent=r.detail||''; d.className='api-detail hint '+st;
+      const rows=card.querySelector('[data-rows]'); rows.textContent='';
+      (r.rows||[]).forEach(x=>{
+        const line=document.createElement('div'); const dot=document.createElement('span'); setDot(dot,x.status); line.appendChild(dot);
+        const label=document.createElement(x.link&&x.link.startsWith('/?channel=')?'a':'b');
+        if(label.tagName==='A') label.href=x.link;
+        label.textContent=x.label; line.appendChild(label);
+        const t=document.createElement('span'); t.textContent=[x.account,x.detail].filter(Boolean).join(' · '); line.appendChild(t);
+        rows.appendChild(line);
+      });
+      if(keys){
+        const box=card.querySelector('[data-keys]'); box.textContent='';
+        keys.forEach(k=>{const line=document.createElement('div'); line.className='hint';
+          const c=document.createElement('code'); c.textContent=k.name; line.appendChild(c); line.append(': ');
+          const v=document.createElement(k.set?'code':'span'); v.textContent=k.set?k.hint:'not set'; if(!k.set) v.className='muted'; line.appendChild(v);
+          if(k.set&&k.where&&k.where!=='.env'){const w=document.createElement('span'); w.className='muted'; w.textContent=' (from '+k.where+')'; line.appendChild(w);}
+          box.appendChild(line);});
+      }
+      const form=card.querySelector('[data-form]');
+      if(form){const good=(st==='ok');
+        card.querySelector('[data-summary]').textContent=good?'Replace key':(st==='unset'?'Paste key':'Replace key');
+        if(!good&&!form.dataset.touched) form.open=true; if(good&&!form.dataset.touched) form.open=false;}
+    }
+    function paintSummary(s){
+      if(!s) return;
+      document.getElementById('api-summary').textContent=s.connected+' of '+s.total+' connected';
+      document.getElementById('api-missing').textContent=s.missing_required.length?('Required but not working: '+s.missing_required.join(', ')):'';
+    }
+    window.apiLoad=async function(force){
+      if(loaded&&!force) return; loaded=true;
+      const btn=document.getElementById('api-recheck'); btn.disabled=true; btn.textContent='Checking…';
+      if(force) document.querySelectorAll('#section-apis [data-dot]').forEach(d=>setDot(d,'checking'));
+      try{
+        const r=await fetch('/api-connections/status'+(force?'?force=1':''),{headers:{'X-Requested-With':'storybot'}});
+        const data=await r.json();
+        Object.keys(data.results).forEach(id=>paint(id,data.results[id],data.keys[id]));
+        paintSummary(data.summary);
+      }catch(e){document.getElementById('api-summary').textContent='Could not check: '+e;}
+      btn.disabled=false; btn.textContent='↻ Check again';
+    };
+    window.apiSave=function(form){
+      const card=form.closest('[data-api]'); const msg=form.querySelector('[data-msg]'); const btn=form.querySelector('button');
+      const body=new URLSearchParams(new FormData(form));
+      btn.disabled=true; msg.className='api-msg muted'; msg.textContent='Saving and checking…';
+      card.querySelector('[data-form]').dataset.touched='1';
+      fetch('/api-connections/save',{method:'POST',body,headers:{'X-CSRF-Token':CSRF,'X-Requested-With':'storybot'}})
+        .then(r=>r.json().then(d=>({ok:r.ok,d})))
+        .then(({ok,d})=>{
+          if(!ok){msg.className='api-msg'; msg.style.color='var(--err)'; msg.textContent=d.error||'Not saved'; return;}
+          form.querySelectorAll('input[type=password],input[type=text]').forEach(i=>i.value='');
+          paint(card.dataset.api,d.result,d.keys); paintSummary(d.summary);
+          const st=(d.result||{}).status;
+          msg.style.color=st==='ok'?'var(--ok)':'var(--warn)';
+          msg.textContent=(st==='ok'?'✅ Works. ':'⚠ Saved, but the check says: '+((d.result||{}).detail||st)+'. ')+d.message;
+        })
+        .catch(e=>{msg.textContent='Not saved: '+e;})
+        .finally(()=>{btn.disabled=false;});
+      return false;
+    };
+    document.addEventListener('DOMContentLoaded',()=>{const sec=document.getElementById('section-apis'); if(sec&&sec.classList.contains('active')) apiLoad(false);});
+    const sec=document.getElementById('section-apis'); if(sec&&sec.classList.contains('active')) apiLoad(false);
+  })();
+  </script>
+  </section>
   <section class="dash-section" id="section-library">
   <div class="section-head"><h2>Video Library</h2><div class="muted">Preview, upload, retry or remove generated videos</div></div>
 
@@ -4949,11 +5143,12 @@ document.querySelectorAll('.platform-tabs button').forEach(x=>x.addEventListener
 function openPlatform(name){showSection('connections');showPlatform(name);}
 function openSetup(){openPlatform('youtube');const el=document.getElementById('yt-setup');if(el)el.scrollIntoView({behavior:'smooth',block:'start'});}
 showPlatform(localStorage.getItem('storybot-platform')||'youtube');function showSection(name){
-  const valid=['overview','connections','create','analytics','library','system','seo','upcoming','growth','thumbs','rivals','guardian','videoqa','botapi'];
+  const valid=['overview','connections','create','analytics','library','system','seo','upcoming','growth','thumbs','rivals','guardian','videoqa','botapi','apis'];
   if(!valid.includes(name)) name='overview';
   document.querySelectorAll('.dash-section').forEach(x=>x.classList.toggle('active',x.id==='section-'+name));
   document.querySelectorAll('.section-nav button').forEach(x=>x.classList.toggle('active',x.dataset.section===name));
   localStorage.setItem('storybot-section',name);
+  if(name==='apis'&&window.apiLoad) apiLoad(false);
   window.scrollTo({top:0,behavior:'instant'});
 }
 document.querySelectorAll('.section-nav button').forEach(x=>x.addEventListener('click',()=>showSection(x.dataset.section)));

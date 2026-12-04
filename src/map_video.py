@@ -409,7 +409,8 @@ PUSH = 1.035          # MapStory cameraAt: each line's camera pushes in 3.5% (Ke
 DETAIL_AIM = 1.0      # close-ups get sharper imagery above 1 screen px per basemap px
 DETAIL_MARGIN = 0.12  # imagery around a close-up's view, for the move in and the shake
 DETAIL_MAX_PX = 4096  # longest side of one close-up image (memory on the CI runners)
-DETAIL_MAX = 3        # close-up images per video
+DETAIL_MAX = 8        # close-up images per video (a Short needs 1-2, a long documentary up to ~7)
+DETAIL_BUDGET = 64_000_000  # imagery pixels in all close-up images together (~256 MB decoded)
 
 
 def build_geo(story: dict, out_dir: Path) -> dict:
@@ -512,9 +513,13 @@ def _close_up_imagery(cams, box, scale, wide, out_dir: Path) -> list[dict]:
                 break
         else:
             groups.append(list(b))
-    details = []
+    details, spent = [], 0
     for n, (gx0, gy0, gx1, gy1, density) in enumerate(groups[:DETAIL_MAX]):
         pw, ph = round((gx1 - gx0) * density), round((gy1 - gy0) * density)
+        if spent + pw * ph > DETAIL_BUDGET:
+            print(f"[map] close-up imagery {n} left out: over the {DETAIL_BUDGET // 1_000_000} MP budget")
+            continue
+        spent += pw * ph
         name = f"basemap_detail_{n}.jpg"
         try:
             _fetch_imagery(out_dir / name, (gx0, gy0, gx1, gy1), pw, ph)

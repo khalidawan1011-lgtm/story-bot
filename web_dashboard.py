@@ -3650,17 +3650,6 @@ PAGE = r"""
     </div>
   </div>
 
-  <div class="card" style="margin-bottom:18px">
-    <form method="post" action="/youtube-project" enctype="multipart/form-data" class="row" id="own-project">
-      <input type="hidden" name="channel" value="{{ch.id}}">
-      <label class="field">Separate Google OAuth JSON for {{ch.name}}
-        <input type="file" name="client_secret_file" accept=".json,application/json" required>
-      </label>
-      <button class="ghost sm" type="submit">Save Separate Project</button>
-      <a href="https://console.cloud.google.com/apis/credentials" target="_blank" class="hint">Open Google Cloud credentials guide ↗</a>
-    </form>
-  </div>
-
   <div class="grid stats">
     <div class="card stat"><div class="n">{{stats.topics}}</div><div class="l">Topics</div></div>
     <div class="card stat"><div class="n">{{stats.videos}}</div><div class="l">Videos</div></div>
@@ -3753,8 +3742,17 @@ PAGE = r"""
       </div>
       <ol class="quick-steps">
         {% for label, url in quick_links %}<li><a href="{{url}}" target="_blank" rel="noopener" data-url="{{url}}" data-base="{{url.split('?')[0]}}" data-first="{{'1' if loop.first else ''}}"><b>{{loop.index}}</b> {{label}} ↗</a> <span class="hint">{{quick_steps[loop.index0][2]}}</span></li>{% endfor %}
-        <li><a href="#own-project"><b>{{quick_links|length + 1}}</b> Upload JSON ↓</a> <span class="hint">Choose the downloaded file → Save Separate Project → Connect &amp; verify → ⬆ Send to GitHub.</span></li>
+        <li><a href="#own-project"><b>{{quick_links|length + 1}}</b> Upload JSON (box below) ↓</a> <span class="hint">Choose the downloaded file → Save Separate Project → Connect &amp; verify → ⬆ Send to GitHub.</span></li>
       </ol>
+      <form method="post" action="/youtube-project" enctype="multipart/form-data" class="row" id="own-project"
+            style="margin:10px 0;padding:12px;border:1px dashed var(--line);border-radius:10px;align-items:flex-end;gap:10px">
+        <input type="hidden" name="channel" value="{{ch.id}}">
+        <label class="field" style="flex:1 1 320px"><b>{{quick_links|length + 1}}</b> Separate Google OAuth JSON for {{ch.name}}
+          <input type="file" name="client_secret_file" accept=".json,application/json" required>
+        </label>
+        <button class="green sm" type="submit">Save Separate Project</button>
+        <span class="hint">Then press 🔗 Connect &amp; verify above, and ⬆ Send to GitHub.</span>
+      </form>
       <button type="button" class="ghost sm" id="copy-links">📋 Copy all links</button>
       <div class="hint" style="margin-top:10px"><b>For “Branding links”</b> (click to copy): {% for name, value in branding %}{{name}} <code class="cp" title="Click to copy">{{value}}</code>{{ ' · ' if not loop.last else '' }}{% endfor %}</div>
     </div>

@@ -284,9 +284,13 @@ def last_actions_run(b: dict) -> dict:
         out = {"error": "gh (GitHub CLI) is not installed", "actions_url": f"https://github.com/{repo}/actions"}
     else:
         try:
-            res = subprocess.run([gh, "run", "list", "-R", repo, "-L", "1", "--json",
-                                  "status,conclusion,url,displayTitle,createdAt,workflowName"],
-                                 capture_output=True, text=True, timeout=20)
+            # The daily video run is the one that matters; any run if it has none yet.
+            for extra in (["--workflow", "daily-videos.yml"], []):
+                res = subprocess.run([gh, "run", "list", "-R", repo, "-L", "1", *extra, "--json",
+                                      "status,conclusion,url,displayTitle,createdAt,workflowName"],
+                                     capture_output=True, text=True, timeout=20)
+                if res.returncode == 0 and res.stdout.strip() not in ("", "[]"):
+                    break
             runs = json.loads(res.stdout or "[]") if res.returncode == 0 else None
             if runs is None:
                 out = {"error": (res.stderr.strip().splitlines() or ["gh failed"])[-1][:200]}
@@ -359,7 +363,11 @@ def create_bot(name: str, folder_text: str, repo_url: str) -> dict:
         example = folder / ".env.example"
         header = (f"# Settings for the bot '{name}'. Made by the Bot Hub from .env.example.{nl}"
                   f"# Put this bot's own API keys here. Never commit this file.{nl}{nl}")
-        (folder / ".env").write_bytes(header.encode("utf-8") + (example.read_bytes() if example.is_file() else b""))
+        body = example.read_text(encoding="utf-8") if example.is_file() else ""
+        # The daily GitHub run makes and uploads the videos; the PC dashboard
+        # only does what is clicked, so nothing is made twice.
+        body = re.sub(r"(?m)^DASHBOARD_AUTOMATION=.*$", "DASHBOARD_AUTOMATION=false", body)
+        (folder / ".env").write_bytes(header.encode("utf-8") + body.replace("\n", nl).encode("utf-8"))
         for d in ("data", "credentials"):
             (folder / d).mkdir(exist_ok=True)
         _git(folder, "init")
@@ -619,7 +627,7 @@ async function loadGh(id){
   el.textContent='checking GitHub...';
   try{ const j = await (await fetch('/api/actions/'+encodeURIComponent(id))).json();
     el.textContent=''; const a=document.createElement('a'); a.target='_blank'; a.rel='noopener';
-    if(j.run){ a.href=j.run.url; a.textContent='last run: '+(j.run.conclusion||j.run.status)+' · '+(j.run.createdAt||'').slice(0,16).replace('T',' ')+' ↗'; }
+    if(j.run){ a.href=j.run.url; a.textContent=(j.run.workflowName||'last run')+': '+(j.run.conclusion||j.run.status)+' · '+(j.run.createdAt||'').slice(0,16).replace('T',' ')+' ↗'; }
     else if(j.actions_url){ a.href=j.actions_url; a.textContent='Actions ↗'+(j.error?' ('+j.error+')':''); }
     else { el.textContent=j.error||''; return; }
     el.appendChild(a);

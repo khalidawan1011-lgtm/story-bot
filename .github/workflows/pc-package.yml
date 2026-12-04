@@ -1,0 +1,87 @@
+name: PC package to Telegram
+
+# After every push to main: the whole bot, ready for a new PC (code, channels,
+# the daily runs' database and the private files), goes as a FILE to the
+# owner's private Telegram chat (scripts/send_pc_package.py). On the new PC:
+# unzip, run START_DASHBOARD.bat.
+#
+# The zip holds .env, the YouTube logins and API keys. This repository is
+# PUBLIC, so the zip is never uploaded as an artifact, cached or printed: it is
+# built in the runner's temp folder, sent to Telegram and deleted.
+#
+# Switch: repository variable PC_PACKAGE = off skips it (unset = on).
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "START_HERE.txt"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Two quick pushes: the older run is cancelled, only the latest is sent.
+concurrency:
+  group: pc-package
+  cancel-in-progress: true
+
+jobs:
+  send:
+    if: ${{ vars.PC_PACKAGE != 'off' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Only what the script needs (src/config.py reads .env with python-dotenv).
+      - name: Install Python packages
+        run: python -m pip install -q python-dotenv
+
+      - name: Restore private files
+        env:
+          BOT_SECRETS_B64: ${{ secrets.BOT_SECRETS_B64 }}
+        run: python scripts/ci_secrets.py unpack
+
+      # The same restore as daily-videos.yml, read only: this workflow never
+      # pushes state. Without the database the package would start without its
+      # history, so any doubt stops the run instead of sending it.
+      - name: Restore the bot's state (read only)
+        run: |
+          set -e
+          answer=""
+          ok=no
+          for try in 1 2 3 4 5; do
+            if answer=$(git ls-remote --heads origin bot-state 2>&1); then
+              ok=yes; break
+            fi
+            echo "Asking GitHub for the bot-state branch failed (try $try)."
+            sleep $((try * 10))
+          done
+          if [ "$ok" != "yes" ] || [ -z "$answer" ]; then
+            echo "::error::Could not read the bot-state branch; not sending a package without the history."
+            exit 1
+          fi
+          for try in 1 2 3; do
+            git fetch --depth=1 origin +bot-state:refs/remotes/origin/bot-state && break
+            [ "$try" = 3 ] && exit 1
+            sleep 15
+          done
+          git archive origin/bot-state | tar -x -C .
+          # Settings kept in the repository, not run state (as daily-videos).
+          for f in data/verified_subjects.json data/studio_manual.json data/topic_queue.json; do
+            git checkout HEAD -- "$f" 2>/dev/null || true
+          done
+          test -s bot.sqlite3
+          echo "State restored from the bot-state branch."
+
+      - name: Build and send the package
+        run: python scripts/send_pc_package.py

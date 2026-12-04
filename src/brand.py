@@ -28,6 +28,7 @@ STYLE_NAMES = {
     "mystery": "Historical mystery (documentary poster)",
     "doodle": "Doodle cartoon question (animal curiosities)",
     "map": "History map (satellite map, headline, year stamp)",
+    "stick": "Stick figures on a chalkboard (social psychology)",
 }
 
 
@@ -163,6 +164,8 @@ STYLE_SAMPLE_TITLES = {
                 "short": "What Happened to the Roanoke Colony?"},
     "doodle": {"long": "Do Animals Know When It's Their Birthday?",
                "short": "Do Fish Ever Sleep?"},
+    "stick": {"long": "Why Some People Are Instantly Easy to Talk To",
+              "short": "Why Silence Feels So Awkward"},
 }
 
 

@@ -950,6 +950,8 @@ def generate_genre_topics(channel: Channel, count: int = 5, scenes: int = SHORT_
 
     scenes controls video length: ~5 scenes ≈ 30 sec, ~40 scenes ≈ 5-7 min.
     """
+    if scenes == SHORT_SCENES and int(getattr(channel, "short_scenes", 0) or 0) > 0:
+        scenes = int(channel.short_scenes)
     # The kids channel has a 1,200-topic bank, but those entries are bare words
     # that all render into the same four sentences. Fresh written topics go
     # alongside them in custom_kids_lessons.json and keep their own narration.

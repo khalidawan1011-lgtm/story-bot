@@ -76,6 +76,9 @@ class Channel:
     # the daily run's default (~5 minutes).
     long_days: tuple = ()
     long_scenes: int = 0
+    # Scenes in a Short's script (0 = genre_topics.SHORT_SCENES, 12, ~70 s).
+    # A slower-paced look such as "stick" uses fewer to stay near 50 s.
+    short_scenes: int = 0
     # Scripts told as a documentary story: a hook, then the question the video
     # answers, the clues, and the answer near the end (language.script_rules).
     # On for every channel but the preschool one; "story_arc": false turns it off.

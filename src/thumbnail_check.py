@@ -87,7 +87,11 @@ def _inspect(path: Path, size: int) -> ThumbCheck:
     if float(gray.std()) < 10:
         issues.append("looks blank (almost one flat colour)")
     mean = float(gray.mean())
-    if mean < 25 or float((gray < 16).mean()) > 0.85:
+    # A dark design (white chalk lines and big text on black, the "stick"
+    # style) is fine: it has a clear share of bright pixels and strong
+    # contrast. A failed render has neither.
+    designed_dark = float((gray > 150).mean()) >= 0.04 and float(gray.std()) >= 35
+    if (mean < 25 or float((gray < 16).mean()) > 0.85) and not designed_dark:
         issues.append("almost completely black")
     elif mean > 240:
         issues.append("almost completely white")

@@ -1,0 +1,8 @@
+{
+  "bot": "default",
+  "description": "Used by the Bot Hub for any bot without its own profile (new bots): no extra repository variables, .env lines or channels.json keys.",
+  "repository_variables": {},
+  "env_lines": {},
+  "channels_json_additions": {},
+  "notes": []
+}

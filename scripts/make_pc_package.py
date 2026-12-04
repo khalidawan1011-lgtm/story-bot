@@ -18,6 +18,7 @@ from __future__ import annotations
 import subprocess
 import sys
 import zipfile
+import zlib
 from datetime import datetime
 from pathlib import Path
 
@@ -36,45 +37,108 @@ EXTRA_GLOBS = [
     "assets/**/*",                   # kids picture bank
 ]
 # Re-created or downloaded on first use; would only make the zip huge.
-SKIP_PARTS = {".venv", "runs", "logs", "dist", "build", "__pycache__", ".git", "models"}
+SKIP_PARTS = {".venv", "runs", "logs", "dist", "build", "__pycache__", ".git", "models",
+              "node_modules", "out", ".cache", ".pytest_cache", ".mypy_cache"}
+# This PC's own switches stay here; the new PC starts with automation OFF.
+SKIP_NAMES = {"dashboard_automation.txt", "github_sync.json"}
+# Already compressed: deflate cannot shrink them, so they go last (part 2+ when
+# the package is split) and part 1 alone holds a working dashboard.
+MEDIA_SUFFIXES = {".mp3", ".mp4", ".wav", ".m4a", ".jpg", ".jpeg", ".png", ".webp", ".gif", ".ttf", ".otf"}
+# A .bat with LF line ends (a Linux checkout) can make cmd lose its :labels.
+CRLF_SUFFIXES = {".bat", ".cmd"}
 
 
-def _tracked_files() -> list[Path]:
-    out = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
-    return [ROOT / line for line in out.splitlines() if line.strip()]
+def _tracked_files(root: Path) -> list[Path]:
+    out = subprocess.run(["git", "ls-files"], cwd=root, capture_output=True, text=True, check=True).stdout
+    return [root / line for line in out.splitlines() if line.strip()]
+
+
+def _private_files(root: Path) -> list[Path]:
+    """ci_secrets' list of private files (the BOT_SECRETS_B64 set), under `root`."""
+    found = [root / name for name in ci_secrets.SECRET_FILES]
+    for pattern in ci_secrets.SECRET_GLOBS:
+        found += [p for p in sorted(root.glob(pattern)) if not p.name.endswith(".bak")]
+    return [p for p in found if p.is_file()]
+
+
+def collect_files(root: Path = ROOT) -> dict[str, Path]:
+    """Zip name -> file on disk: git's files, the private files, the working files."""
+    files: dict[str, Path] = {}
+    for path in [*_tracked_files(root), *_private_files(root)]:
+        if path.is_file():
+            files[path.relative_to(root).as_posix()] = path
+    for pattern in EXTRA_GLOBS:
+        for path in root.glob(pattern):
+            if path.name in SKIP_NAMES:
+                continue
+            if path.is_file() and not SKIP_PARTS & set(path.relative_to(root).parts):
+                files[path.relative_to(root).as_posix()] = path
+    return files
+
+
+def _content(name: str, path: Path) -> bytes:
+    data = path.read_bytes()
+    if name == ".env":
+        # The second PC follows GitHub instead of uploading on its own,
+        # and finds its own ffmpeg (setup writes the path).
+        lines = [
+            line for line in data.decode("utf-8").splitlines()
+            if not line.startswith(("DASHBOARD_AUTOMATION=", "FFMPEG_BIN=", "FFPROBE_BIN="))
+        ]
+        lines.append("DASHBOARD_AUTOMATION=false")
+        return ("\n".join(lines) + "\n").encode("utf-8")
+    if Path(name).suffix.lower() in CRLF_SUFFIXES and b"\r\n" not in data:
+        return data.replace(b"\n", b"\r\n")
+    return data
+
+
+def _deflated_size(data: bytes) -> int:
+    """Exactly what zipfile stores for this entry at compresslevel 9."""
+    packer = zlib.compressobj(9, zlib.DEFLATED, -15)
+    return len(packer.compress(data)) + len(packer.flush())
+
+
+def write_package(target: Path, root: Path = ROOT, max_part_bytes: int | None = None,
+                  readme: str | None = None) -> list[Path]:
+    """Write the package to `target`, with maximum zip compression.
+
+    With max_part_bytes, a package that would be bigger is written as several
+    complete zips (<stem>_part1of3.zip ...), each one under the limit; unzipped
+    into the same folder they make the full setup. Returns the zip(s) written.
+    """
+    files = collect_files(root)
+    entries = [("OPEN_ME_FIRST.txt", (readme or README).encode("utf-8"))]
+    order = sorted(files, key=lambda n: (Path(n).suffix.lower() in MEDIA_SUFFIXES, n))
+    parts: list[list[tuple[str, bytes]]] = [[]]
+    used = 0
+    for name, data in [*entries, *((n, _content(n, files[n])) for n in order)]:
+        # Local header + central directory entry (+ zip64 extras), generously.
+        size = _deflated_size(data) + 2 * len(name.encode("utf-8")) + 200
+        if max_part_bytes and size + 1024 > max_part_bytes:
+            raise SystemExit(f"{name} alone is too big for one part ({size / 1048576:.1f} MB)")
+        if max_part_bytes and parts[-1] and used + size + 1024 > max_part_bytes:
+            parts.append([])
+            used = 0
+        parts[-1].append((name, data))
+        used += size
+
+    written: list[Path] = []
+    for index, part in enumerate(parts, 1):
+        path = target if len(parts) == 1 else target.with_name(
+            f"{target.stem}_part{index}of{len(parts)}{target.suffix}")
+        with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+            for name, data in part:
+                archive.writestr(name, data)
+        written.append(path)
+    return written
 
 
 def main() -> None:
-    files: dict[str, Path] = {}
-    for path in [*_tracked_files(), *ci_secrets._collect()]:
-        if path.is_file():
-            files[path.relative_to(ROOT).as_posix()] = path
-    for pattern in EXTRA_GLOBS:
-        for path in ROOT.glob(pattern):
-            # This PC's automation switch stays here; the new PC starts OFF.
-            if path.name in {"dashboard_automation.txt", "github_sync.json"}:
-                continue
-            if path.is_file() and not SKIP_PARTS & set(path.relative_to(ROOT).parts):
-                files[path.relative_to(ROOT).as_posix()] = path
-
     stamp = datetime.now().strftime("%Y%m%d_%H%M")
     target = ROOT.parent / f"StoryBot_PRIVATE_full_setup_{stamp}.zip"
-    with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for name, path in sorted(files.items()):
-            if name == ".env":
-                # The second PC follows GitHub instead of uploading on its own,
-                # and finds its own ffmpeg (setup writes the path).
-                lines = [
-                    line for line in path.read_text(encoding="utf-8").splitlines()
-                    if not line.startswith(("DASHBOARD_AUTOMATION=", "FFMPEG_BIN=", "FFPROBE_BIN="))
-                ]
-                lines.append("DASHBOARD_AUTOMATION=false")
-                archive.writestr(name, "\n".join(lines) + "\n")
-            else:
-                archive.write(path, name)
-        archive.writestr("OPEN_ME_FIRST.txt", README)
-    size = target.stat().st_size / 1048576
-    print(f"Wrote {target} ({len(files)} files, {size:.0f} MB)")
+    (written,) = write_package(target)
+    size = written.stat().st_size / 1048576
+    print(f"Wrote {written} ({len(collect_files())} files, {size:.0f} MB)")
     print("PRIVATE: it holds your logins and keys. Copy it by USB or your own drive only.")
 
 
@@ -85,6 +149,8 @@ API keys. Do not send it to anyone and do not upload it anywhere.
 
 On the new PC
 1. Unzip this file to a simple folder, e.g. C:\\StoryBot
+   If it came in parts (..._part1of3.zip, ..._part2of3.zip ...), unzip
+   EVERY part into that SAME folder (say Yes if Windows asks to merge).
 2. Double-click START_DASHBOARD.bat. That is all.
    The first start installs Python (if missing), the packages and FFmpeg by
    itself (10-20 minutes, needs internet), puts a "Story Bot Dashboard"

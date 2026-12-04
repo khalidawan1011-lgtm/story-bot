@@ -547,7 +547,7 @@ def _safe_sync(b: dict, apply: bool) -> dict:
 
 
 _STYLE = """<style>
-*{box-sizing:border-box}body{margin:0;font-family:system-ui,Segoe UI,sans-serif;background:#f3f4f6;color:#111}
+*{box-sizing:border-box}body{margin:0;}body.hub{display:flex;flex-direction:column;height:100vh;overflow:hidden}body{font-family:system-ui,Segoe UI,sans-serif;background:#f3f4f6;color:#111}
 header{background:#111827;color:#fff;display:flex;align-items:center;gap:6px;padding:6px 10px;flex-wrap:wrap}
 header .brand{font-weight:700;margin-right:10px}
 .tab{color:#d1d5db;text-decoration:none;padding:7px 12px;border-radius:7px;cursor:pointer;display:flex;gap:7px;align-items:center;border:0;background:none;font:inherit}
@@ -558,7 +558,8 @@ header .brand{font-weight:700;margin-right:10px}
 .btn.gray{background:#4b5563}.btn.red{background:#b91c1c}.btn.light{background:#e5e7eb;color:#111}
 .bar{display:none;align-items:center;gap:10px;padding:6px 12px;background:#fff;border-bottom:1px solid #e5e7eb;flex-wrap:wrap;font-size:14px}
 .bar.on{display:flex}.bar form{display:inline}.muted{color:#6b7280}
-.frame{display:none;border:0;width:100%;height:calc(100vh - 92px);background:#fff}.frame.on{display:block}
+.frame{display:none;border:0;width:100%;flex:1;min-height:0;background:#fff}.frame.on{display:block}
+.path{max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl}
 .off{display:none;padding:50px;text-align:center;color:#374151}.off.on{display:block}
 .msg{padding:8px 14px;background:#dcfce7}.err{padding:8px 14px;background:#fee2e2}
 main.page{max-width:980px;margin:24px auto;padding:0 18px}label{display:block;margin:12px 0 4px;font-weight:600}
@@ -568,7 +569,7 @@ pre{white-space:pre-wrap;font-size:12px;max-height:340px;overflow:auto;backgroun
 ol li{margin:8px 0}code{background:#eef;padding:1px 4px;border-radius:4px}
 </style>"""
 
-PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>Bot Hub</title>""" + _STYLE + """</head><body>
+PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>Bot Hub</title>""" + _STYLE + """</head><body class="hub">
 <header><span class="brand">Bot Hub</span>
 {% for b in bots %}<button class="tab{{' on' if b.id==selected}}" data-bot="{{b.id}}" onclick="show('{{b.id}}')">
 <span class="dot {{states[b.id].state}}" id="dot-{{b.id}}"></span>{{b.name}}{% if b.master %} <small class="muted">(master)</small>{% endif %}</button>{% endfor %}
@@ -579,9 +580,9 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>Bot Hub</title
 {% for b in bots %}{% set st = states[b.id] %}
 <div class="bar{{' on' if b.id==selected}}" id="bar-{{b.id}}">
   <b>{{b.name}}</b> <span id="state-{{b.id}}" class="muted">{{st.state.replace('_',' ')}}</span>
-  <span class="muted">port {{b.port}} &middot; {{b.folder}}</span>
+  <span class="muted">port {{b.port}}</span> <span class="muted path" title="{{b.folder}}">{{b.folder}}</span>
   {% if b.repo %}<a href="https://github.com/{{b.repo}}" target="_blank" rel="noopener">{{b.repo}} ↗</a>{% else %}<span class="muted">no GitHub repo yet</span>{% endif %}
-  <span id="gh-{{b.id}}" class="muted"></span>
+  {% if b.repo %}<span id="gh-{{b.id}}" class="muted"></span>{% endif %}
   <span class="spacer"></span>
   {% for act, label, cls in [('start','Start',''),('restart','Restart','gray'),('stop','Stop','red')] %}
   <form method="post" action="/bot/{{b.id}}/{{act}}" {% if act!='start' %}onsubmit="return confirm('{{label}} {{b.name}}? A video being made right now on this PC stops too.')"{% endif %}>
@@ -628,7 +629,7 @@ async function loadGh(id){
   try{ const j = await (await fetch('/api/actions/'+encodeURIComponent(id))).json();
     el.textContent=''; const a=document.createElement('a'); a.target='_blank'; a.rel='noopener';
     if(j.run){ a.href=j.run.url; a.textContent=(j.run.workflowName||'last run')+': '+(j.run.conclusion||j.run.status)+' · '+(j.run.createdAt||'').slice(0,16).replace('T',' ')+' ↗'; }
-    else if(j.actions_url){ a.href=j.actions_url; a.textContent='Actions ↗'+(j.error?' ('+j.error+')':''); }
+    else if(j.actions_url){ a.href=j.actions_url; a.textContent='Actions ↗'+(j.error?' (could not read runs)':''); a.title=j.error||''; }
     else { el.textContent=j.error||''; return; }
     el.appendChild(a);
   }catch(e){ el.textContent=''; }

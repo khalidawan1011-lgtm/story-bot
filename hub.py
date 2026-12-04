@@ -45,6 +45,7 @@ HERE = Path(__file__).resolve().parent
 HOME = Path(os.getenv("STORY_BOT_HUB_HOME") or (Path.home() / ".story_bot_hub"))
 REGISTRY = HOME / "hub.json"
 LOGS = HOME / "logs"
+GH_HOMES = HOME / "github"  # one GitHub login per bot (gh config folder), outside every repo
 DEFAULT_MASTER = Path(r"D:\agent_v1.0.0\story_bot_v1.0.0")
 DEFAULT_HUB_PORT = 8100
 FIRST_BOT_PORT = 8101
@@ -58,6 +59,8 @@ PROCS: dict[str, subprocess.Popen] = {}
 _LOCK = threading.RLock()
 _ACTIONS_CACHE: dict[str, tuple[float, dict]] = {}
 HUB_PORT = DEFAULT_HUB_PORT
+_LOGINS: dict[str, dict] = {}
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if WIN else 0
 
 
 # ---------------------------------------------------------------- registry
@@ -167,6 +170,11 @@ def _child_env(b: dict) -> dict:
         env.pop(name, None)
     env.update(DASHBOARD_PORT=str(b["port"]), STORY_BOT_HUB="1", DASHBOARD_NO_BROWSER="1",
                PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
+    if gh_connected(b["id"]):
+        # "Send to GitHub" and every gh call in this bot use the bot's own account.
+        env.pop("GH_TOKEN", None)
+        env.pop("GITHUB_TOKEN", None)
+        env["GH_CONFIG_DIR"] = str(gh_dir(b["id"]))
     return env
 
 
@@ -292,7 +300,8 @@ def last_actions_run(b: dict) -> dict:
             for extra in (["--workflow", "daily-videos.yml"], []):
                 res = subprocess.run([gh, "run", "list", "-R", repo, "-L", "1", *extra, "--json",
                                       "status,conclusion,url,displayTitle,createdAt,workflowName"],
-                                     capture_output=True, text=True, timeout=20)
+                                     capture_output=True, text=True, timeout=20, creationflags=_NO_WINDOW,
+                                     env=gh_env(b["id"]) if gh_connected(b["id"]) else None)
                 if res.returncode == 0 and res.stdout.strip() not in ("", "[]"):
                     break
             runs = json.loads(res.stdout or "[]") if res.returncode == 0 else None
@@ -305,6 +314,162 @@ def last_actions_run(b: dict) -> dict:
         out["actions_url"] = f"https://github.com/{repo}/actions"
     _ACTIONS_CACHE[repo] = (time.time(), out)
     return out
+
+
+# ---------------------------------------------------------------- GitHub connect (one login per bot)
+#
+# "Connect GitHub" runs `gh auth login --web` with a gh config folder that
+# belongs to one bot (%USERPROFILE%\.story_bot_hub\github\<bot>), so every
+# bot keeps its own GitHub account and the PC's normal gh login is never
+# touched. The token stays in that folder (outside every git repository).
+
+def _slot_ok(slot: str) -> str:
+    if not re.fullmatch(r"_?[a-z0-9_]{1,48}", slot or ""):
+        abort(400)
+    return slot
+
+
+def gh_dir(slot: str) -> Path:
+    return GH_HOMES / _slot_ok(slot)
+
+
+def gh_env(slot: str) -> dict:
+    env = dict(os.environ)
+    for name in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GH_HOST"):
+        env.pop(name, None)
+    env.update(GH_CONFIG_DIR=str(gh_dir(slot)), GH_PROMPT_DISABLED="1", NO_COLOR="1")
+    return env
+
+
+def gh_connected(slot: str) -> bool:
+    try:
+        return (gh_dir(slot) / "hosts.yml").is_file()
+    except Exception:
+        return False
+
+
+def _gh_run(slot: str, *args: str, timeout: int = 40) -> subprocess.CompletedProcess:
+    gh = _gh()
+    if not gh:
+        raise RuntimeError("GitHub CLI (gh) is not installed: https://cli.github.com")
+    return subprocess.run([gh, *args], capture_output=True, text=True, timeout=timeout, env=gh_env(slot),
+                          stdin=subprocess.DEVNULL, creationflags=_NO_WINDOW)
+
+
+def gh_account(slot: str) -> str:
+    if not gh_connected(slot):
+        return ""
+    res = _gh_run(slot, "api", "user", "--jq", ".login", timeout=20)
+    return res.stdout.strip() if res.returncode == 0 else ""
+
+
+def gh_login_start(slot: str) -> dict:
+    gh = _gh()
+    if not gh:
+        raise RuntimeError("GitHub CLI (gh) is not installed: https://cli.github.com")
+    with _LOCK:
+        cur = _LOGINS.get(slot)
+        if cur and cur["proc"].poll() is None and time.time() - cur["started"] < 840:
+            return {"code": cur.get("code", "")}
+        if cur and cur["proc"].poll() is None:
+            cur["proc"].kill()
+        folder = gh_dir(slot)
+        if folder.exists():
+            shutil.rmtree(folder, ignore_errors=True)  # a fresh login replaces the old one
+        folder.mkdir(parents=True, exist_ok=True)
+        env = gh_env(slot)
+        env.pop("GH_PROMPT_DISABLED", None)
+        proc = subprocess.Popen(
+            [gh, "auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web",
+             "--skip-ssh-key", "--insecure-storage", "--scopes", "workflow"],
+            env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, encoding="utf-8", errors="replace", creationflags=_NO_WINDOW)
+        state = {"proc": proc, "started": time.time(), "code": "", "lines": [], "event": threading.Event()}
+        _LOGINS[slot] = state
+
+        def read() -> None:
+            for line in proc.stdout:
+                state["lines"].append(line.rstrip()[:300])
+                m = re.search(r"one-time code:\s*([A-Z0-9]{4}-[A-Z0-9]{4})", line)
+                if m:
+                    state["code"] = m.group(1)
+                    state["event"].set()
+            state["event"].set()
+
+        threading.Thread(target=read, daemon=True).start()
+    state["event"].wait(20)
+    if not state["code"]:
+        raise RuntimeError("GitHub did not give a code: " + " ".join(state["lines"][-3:]))
+    return {"code": state["code"]}
+
+
+def gh_login_state(slot: str) -> dict:
+    cur = _LOGINS.get(slot)
+    if cur and cur["proc"].poll() is None:
+        if time.time() - cur["started"] > 900:
+            cur["proc"].kill()
+            return {"done": False, "error": "The code ran out (15 minutes). Press Connect GitHub again."}
+        return {"done": False, "waiting": True, "code": cur.get("code", "")}
+    if gh_connected(slot):
+        account = gh_account(slot)
+        if account:
+            return {"done": True, "account": account}
+    if cur:
+        return {"done": False, "error": "Sign-in did not finish: " + " ".join(cur["lines"][-2:])[:300]}
+    return {"done": False}
+
+
+def gh_repos(slot: str) -> list[str]:
+    res = _gh_run(slot, "repo", "list", "--limit", "200", "--json", "nameWithOwner", "--jq", ".[].nameWithOwner")
+    if res.returncode != 0:
+        raise RuntimeError((res.stderr.strip().splitlines() or ["gh repo list failed"])[-1][:200])
+    return sorted(x for x in res.stdout.split() if x)
+
+
+def gh_disconnect(slot: str) -> None:
+    """Forget this bot's GitHub login on this PC (the folder only: `gh auth
+    logout` is not used, so no other login is touched)."""
+    with _LOCK:
+        cur = _LOGINS.pop(slot, None)
+        if cur and cur["proc"].poll() is None:
+            cur["proc"].kill()
+        shutil.rmtree(gh_dir(slot), ignore_errors=True)
+
+
+def gh_create_repo(slot: str, full_name: str) -> None:
+    res = _gh_run(slot, "repo", "create", full_name, "--private",
+                  "--description", "Story bot (made by the Bot Hub)", timeout=60)
+    if res.returncode != 0:
+        text = (res.stderr or res.stdout).strip()
+        if "already exists" in text.lower():
+            raise ValueError(f"{full_name} already exists on GitHub. Pick it from the list or use another name.")
+        raise RuntimeError(f"Could not make the repo {full_name}: {text[-200:]}")
+
+
+def _use_bot_login_for_git(folder: Path, slot: str) -> None:
+    """`git push` in this folder signs in with the bot's own GitHub account."""
+    gh = (_gh() or "gh").replace("\\", "/")
+    cfg = str(gh_dir(slot)).replace("\\", "/")
+    _git(folder, "config", "--local", "--unset-all", "credential.https://github.com.helper", ok=(0, 5))
+    _git(folder, "config", "--local", "--add", "credential.https://github.com.helper", "")
+    _git(folder, "config", "--local", "--add", "credential.https://github.com.helper",
+         f"!f() {{ GH_CONFIG_DIR='{cfg}' '{gh}' auth git-credential \"$@\"; }}; f")
+
+
+def _pick_repo(slot: str, choice: str, new_name: str, bot_name: str) -> tuple[str, bool]:
+    """(owner/name, must_create) from the GitHub box of a form."""
+    account = gh_account(slot)
+    if not account:
+        raise ValueError("GitHub is not connected yet. Press Connect GitHub first, or leave it.")
+    if choice == "__new__":
+        name = (new_name or "").strip() or ("story-bot-" + _slug(bot_name).replace("_", "-"))
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", name) or name.strip(".") == "":
+            raise ValueError("A repo name may use only letters, numbers, - _ and .")
+        return f"{account}/{name}", True
+    repo = _repo_slug(choice or "")
+    if not repo:
+        raise ValueError("Pick a repo from the list, or 'Make a new private repo'.")
+    return repo, False
 
 
 # ---------------------------------------------------------------- new bot / sync
@@ -322,7 +487,8 @@ def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")[:24] or "bot"
 
 
-def create_bot(name: str, folder_text: str, repo_url: str) -> dict:
+def create_bot(name: str, folder_text: str, repo_url: str, gh_slot: str = "", repo_choice: str = "",
+               new_repo: str = "") -> dict:
     name = re.sub(r"\s+", " ", name or "").strip()[:40]
     if not name:
         raise ValueError("Give the bot a name.")
@@ -332,8 +498,11 @@ def create_bot(name: str, folder_text: str, repo_url: str) -> dict:
     if not folder.is_absolute():
         raise ValueError("The folder must be a full path, like D:\\my_new_bot")
     folder = folder.resolve()
-    repo = None
-    if repo_url.strip():
+    repo, must_create, account = None, False, ""
+    if gh_slot and gh_connected(gh_slot):
+        repo, must_create = _pick_repo(gh_slot, repo_choice, new_repo, name)
+        account = gh_account(gh_slot)
+    elif repo_url.strip():
         repo = _repo_slug(repo_url)
         if not repo:
             raise ValueError("The GitHub repo must look like https://github.com/owner/name")
@@ -350,6 +519,8 @@ def create_bot(name: str, folder_text: str, repo_url: str) -> dict:
     while bot_id in taken:
         bot_id, n = f"{_slug(name)}_{n}", n + 1
 
+    if must_create:
+        gh_create_repo(gh_slot, repo)
     sync = _sync_module(src)
     created = not folder.exists()
     folder.mkdir(parents=True, exist_ok=True)
@@ -382,16 +553,25 @@ def create_bot(name: str, folder_text: str, repo_url: str) -> dict:
         if created:
             shutil.rmtree(folder, ignore_errors=True)
         raise
+    if account:
+        # The pending login becomes this bot's own login.
+        with _LOCK:
+            _LOGINS.pop(gh_slot, None)
+            shutil.rmtree(gh_dir(bot_id), ignore_errors=True)
+            shutil.move(str(gh_dir(gh_slot)), str(gh_dir(bot_id)))
+        _use_bot_login_for_git(folder, bot_id)
     entry = {"id": bot_id, "name": name, "folder": str(folder), "port": free_port(reg),
-             "repo": repo or "", "master": False, "created": time.strftime("%Y-%m-%d %H:%M")}
+             "repo": repo or "", "github": account, "master": False,
+             "created": time.strftime("%Y-%m-%d %H:%M")}
     reg["bots"].append(entry)
     save_registry(reg)
-    return {**entry, "files": len(todo["add"])}
+    return {**entry, "files": len(todo["add"]), "repo_created": must_create}
 
 
-def _git(folder: Path, *args: str) -> None:
-    res = subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True, timeout=60)
-    if res.returncode != 0:
+def _git(folder: Path, *args: str, ok: tuple[int, ...] = (0,)) -> None:
+    res = subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True, timeout=60,
+                         creationflags=_NO_WINDOW)
+    if res.returncode not in ok:
         raise RuntimeError(f"git {' '.join(args)}: {(res.stderr or res.stdout).strip()}")
 
 
@@ -517,14 +697,87 @@ def bot_log(bot_id):
 @app.route("/new", methods=["GET", "POST"])
 def new_bot():
     form, err, made = {}, "", None
+    slot = "_p_" + secrets.token_hex(5)
     if request.method == "POST":
         form = request.form
+        slot = form.get("gh_slot") or slot
         try:
-            made = create_bot(form.get("name", ""), form.get("folder", ""), form.get("repo", ""))
+            made = create_bot(form.get("name", ""), form.get("folder", ""), form.get("repo", ""),
+                              gh_slot=form.get("gh_slot", ""), repo_choice=form.get("repo_choice", ""),
+                              new_repo=form.get("new_repo", ""))
         except Exception as exc:
             err = str(exc)
-    return render_template_string(NEW_PAGE, form=form, err=err, made=made, csrf=CSRF,
-                                  master=master(), suggested=str(Path(master()["folder"]).parent / "story_bot_new"))
+    return render_template_string(NEW_PAGE, form=form, err=err, made=made, csrf=CSRF, slot=slot,
+                                  gh_box=render_template_string(GH_BOX, slot=slot, csrf=CSRF), master=master(),
+                                  suggested=str(Path(master()["folder"]).parent / "story_bot_new"))
+
+
+@app.route("/bot/<bot_id>/github", methods=["GET", "POST"])
+def bot_github(bot_id):
+    """Connect GitHub for a bot that is already in the hub."""
+    b = bot(bot_id)
+    err, done = "", ""
+    if request.method == "POST":
+        try:
+            if not gh_connected(b["id"]):
+                raise ValueError("Press Connect GitHub first.")
+            repo, must_create = _pick_repo(b["id"], request.form.get("repo_choice", ""),
+                                           request.form.get("new_repo", ""), b["name"])
+            if must_create:
+                gh_create_repo(b["id"], repo)
+            folder = Path(b["folder"])
+            if (folder / ".git").exists():
+                url = f"https://github.com/{repo}.git"
+                if subprocess.run(["git", "-C", str(folder), "remote", "get-url", "origin"], capture_output=True,
+                                  creationflags=_NO_WINDOW).returncode == 0:
+                    _git(folder, "remote", "set-url", "origin", url)
+                else:
+                    _git(folder, "remote", "add", "origin", url)
+                _use_bot_login_for_git(folder, b["id"])
+            reg = load_registry()
+            for x in reg["bots"]:
+                if x["id"] == b["id"]:
+                    x["repo"], x["github"] = repo, gh_account(b["id"])
+            save_registry(reg)
+            _ACTIONS_CACHE.pop(repo, None)
+            done = repo
+        except Exception as exc:
+            err = str(exc)
+    return render_template_string(GH_PAGE, b=bot(bot_id), err=err, done=done, csrf=CSRF, slot=b["id"],
+                                  gh_box=render_template_string(GH_BOX, slot=b["id"], csrf=CSRF))
+
+
+@app.post("/api/gh/<slot>/login")
+def api_gh_login(slot):
+    try:
+        return jsonify(gh_login_start(_slot_ok(slot)))
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.get("/api/gh/<slot>/state")
+def api_gh_state(slot):
+    return jsonify(gh_login_state(_slot_ok(slot)))
+
+
+@app.get("/api/gh/<slot>/repos")
+def api_gh_repos(slot):
+    try:
+        return jsonify({"repos": gh_repos(_slot_ok(slot))})
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.post("/api/gh/<slot>/disconnect")
+def api_gh_disconnect(slot):
+    gh_disconnect(_slot_ok(slot))
+    if not slot.startswith("_"):
+        reg = load_registry()
+        for x in reg["bots"]:
+            if x["id"] == slot:
+                x["github"] = ""
+        save_registry(reg)
+    return jsonify({"ok": True})
 
 
 @app.get("/update")
@@ -571,6 +824,8 @@ input[type=text]{width:100%;padding:9px;border:1px solid #d1d5db;border-radius:7
 table{border-collapse:collapse;width:100%;background:#fff}td,th{border:1px solid #e5e7eb;padding:8px;text-align:left;vertical-align:top}
 pre{white-space:pre-wrap;font-size:12px;max-height:340px;overflow:auto;background:#f9fafb;padding:8px}
 ol li{margin:8px 0}code{background:#eef;padding:1px 4px;border-radius:4px}
+.ghbox{background:#fff;border:1px solid #d1d5db;border-radius:8px;padding:12px}.ghcode{font:700 26px monospace;letter-spacing:3px}
+select{padding:8px;border:1px solid #d1d5db;border-radius:7px;font:inherit;max-width:100%}.ok{color:#15803d;font-weight:600}
 </style>"""
 
 PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>Bot Hub</title>""" + _STYLE + """</head><body class="hub">
@@ -587,6 +842,7 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>Bot Hub</title
   <span class="muted">port {{b.port}}</span> <span class="muted path" title="{{b.folder}}">{{b.folder}}</span>
   {% if b.repo %}<a href="https://github.com/{{b.repo}}" target="_blank" rel="noopener">{{b.repo}} ↗</a>{% else %}<span class="muted">no GitHub repo yet</span>{% endif %}
   {% if b.repo %}<span id="gh-{{b.id}}" class="muted"></span>{% endif %}
+  <a class="btn light" href="/bot/{{b.id}}/github" title="Sign in to this bot's own GitHub account">{% if b.github %}GitHub: {{b.github}}{% else %}Connect GitHub{% endif %}</a>
   <span class="spacer"></span>
   {% for act, label, cls in [('start','Start',''),('restart','Restart','gray'),('stop','Stop','red')] %}
   <form method="post" action="/bot/{{b.id}}/{{act}}" {% if act!='start' %}onsubmit="return confirm('{{label}} {{b.name}}? A video being made right now on this PC stops too.')"{% endif %}>
@@ -648,7 +904,9 @@ NEW_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>New bot - 
 <h2>✅ New bot "{{made.name}}" is ready</h2>
 <p class="muted">{{made.files}} code files copied from the master ({{master.folder}}) into <code>{{made.folder}}</code>.
 Nothing secret was copied: no .env values, logins, channels or database. Port {{made.port}}.
-{% if made.repo %}Git remote: <code>https://github.com/{{made.repo}}.git</code> (nothing was pushed).{% endif %}</p>
+{% if made.repo %}Git remote: <code>https://github.com/{{made.repo}}.git</code>{% if made.repo_created %} (new private repo made){% endif %}
+(nothing was pushed).{% endif %}{% if made.github %} GitHub: signed in as <b>{{made.github}}</b>; this bot's
+"Send to GitHub" and <code>git push</code> use that account.{% endif %}</p>
 <h3>Ab aage kya karna hai (next steps)</h3>
 <ol>
 <li><b>Bot chalayein:</b> Hub mein <b>{{made.name}}</b> ka tab kholein aur <b>Start</b> dabayein. Dashboard khali hoga, yeh theek hai.</li>
@@ -677,9 +935,67 @@ and a fresh .env from .env.example. Nothing secret is copied and nothing is push
 <form method="post"><input type="hidden" name="csrf" value="{{csrf}}">
 <label>Bot name</label><input type="text" name="name" value="{{form.name or ''}}" placeholder="e.g. Bot C" required>
 <label>Folder (new or empty)</label><input type="text" name="folder" value="{{form.folder or suggested}}" required>
-<label>GitHub repo (optional)</label><input type="text" name="repo" value="{{form.repo or ''}}" placeholder="https://github.com/owner/repo">
+<label>GitHub (optional)</label>
+{{ gh_box|safe }}
+<details style="margin-top:8px"><summary class="muted">Or only type a repo address (no sign-in)</summary>
+<input type="text" name="repo" value="{{form.repo or ''}}" placeholder="https://github.com/owner/repo"></details>
 <p><button class="btn">Create the bot</button></p></form>
 {% endif %}</main></body></html>"""
+
+GH_BOX = """<div class="ghbox" id="ghbox" data-slot="{{slot}}" data-csrf="{{csrf}}">
+<input type="hidden" name="gh_slot" value="{{slot}}">
+<div id="gh-off"><button type="button" class="btn" id="gh-go" style="background:#24292f">Connect GitHub</button>
+ <span class="muted">GitHub ka page nayi tab mein khulega. Wahan sign in karein aur <b>Authorize</b> dabayein.</span></div>
+<div id="gh-wait" style="display:none"><p>1. Yeh code GitHub ke page par likhein (copy ho chuka hai, bas paste karein):</p>
+ <div class="ghcode" id="gh-code"></div>
+ <p>2. <b>Continue</b> → <b>Authorize github</b> dabayein. <a href="https://github.com/login/device" target="_blank" rel="noopener">GitHub page dobara kholein ↗</a></p>
+ <p class="muted">Yeh page khud aage barh jayega...</p></div>
+<div id="gh-on" style="display:none"><p class="ok">✅ GitHub connected: <span id="gh-who"></span>
+ <button type="button" class="btn light" id="gh-out">Use another account</button></p>
+ <label>Repository</label><select name="repo_choice" id="gh-repo"><option value="__new__">➕ Make a new private repo</option></select>
+ <div id="gh-newname"><label>New repo name</label><input type="text" name="new_repo" placeholder="story-bot-c (blank = from the bot name)"></div></div>
+<div id="gh-err" class="err" style="display:none"></div>
+</div>
+<script>
+(function(){
+ const box=document.getElementById('ghbox'), slot=box.dataset.slot, csrf=box.dataset.csrf;
+ const $=id=>document.getElementById(id); let timer=null;
+ function view(v){ ['gh-off','gh-wait','gh-on'].forEach(x=>$(x).style.display=(x===v?'':'none')); }
+ function err(t){ $('gh-err').style.display=t?'':'none'; $('gh-err').textContent=t||''; }
+ async function post(path){ const f=new FormData(); f.append('csrf',csrf); return (await fetch('/api/gh/'+slot+'/'+path,{method:'POST',body:f})).json(); }
+ async function repos(){ try{ const j=await (await fetch('/api/gh/'+slot+'/repos')).json(); const s=$('gh-repo');
+   s.length=1; (j.repos||[]).forEach(r=>{const o=document.createElement('option'); o.value=r; o.textContent=r; s.appendChild(o);});
+   if(j.error) err(j.error); }catch(e){} }
+ async function check(){ const j=await (await fetch('/api/gh/'+slot+'/state')).json();
+   if(j.done){ clearInterval(timer); timer=null; $('gh-who').textContent=j.account; view('gh-on'); err(''); repos(); return; }
+   if(j.error){ clearInterval(timer); timer=null; view('gh-off'); err(j.error); } }
+ $('gh-go').onclick=async()=>{ err(''); const w=window.open('about:blank','_blank');
+   $('gh-go').disabled=true; $('gh-go').textContent='GitHub se code le raha hoon...';
+   try{ const j=await post('login'); if(j.error) throw new Error(j.error);
+     $('gh-code').textContent=j.code; try{ await navigator.clipboard.writeText(j.code); }catch(e){}
+     if(w) w.location='https://github.com/login/device'; view('gh-wait');
+     if(!timer) timer=setInterval(check,2500);
+   }catch(e){ if(w) w.close(); err(String(e.message||e)); }
+   $('gh-go').disabled=false; $('gh-go').textContent='Connect GitHub'; };
+ $('gh-out').onclick=async()=>{ if(!confirm('Is bot ka GitHub login is PC se hata dein?')) return; await post('disconnect'); view('gh-off'); };
+ $('gh-repo').onchange=()=>{ $('gh-newname').style.display=$('gh-repo').value==='__new__'?'':'none'; };
+ check();
+})();
+</script>"""
+
+GH_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>GitHub - Bot Hub</title>""" + _STYLE + """</head><body>
+<header><a class="tab" href="/?bot={{b.id}}">← Bot Hub</a></header><main class="page">
+<h2>GitHub for {{b.name}}</h2>
+<p class="muted">Har bot ka apna GitHub account: yeh login sirf <b>{{b.name}}</b> ke liye hai
+(is PC ka baqi gh login nahi badalta). Folder: <code>{{b.folder}}</code>
+{% if b.repo %}<br>Abhi ka repo: <a href="https://github.com/{{b.repo}}" target="_blank" rel="noopener">{{b.repo}} ↗</a>{% endif %}</p>
+{% if err %}<div class="err">{{err}}</div>{% endif %}
+{% if done %}<div class="msg">✅ {{b.name}} ab <b>{{done}}</b> se juda hai. Is ka "Send to GitHub" aur git push isi account se honge.
+Bot ke tab mein <b>Restart</b> dabayein.</div><p><a class="btn" href="/?bot={{b.id}}">Back to the hub</a></p>
+{% else %}<form method="post"><input type="hidden" name="csrf" value="{{csrf}}">
+{{ gh_box|safe }}
+<p><button class="btn">Save</button></p></form>{% endif %}
+</main></body></html>"""
 
 UPDATE_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>Update bots - Bot Hub</title>""" + _STYLE + """</head><body>
 <header><a class="tab" href="/">← Bot Hub</a></header><main class="page">

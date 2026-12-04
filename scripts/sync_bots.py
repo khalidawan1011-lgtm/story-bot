@@ -44,6 +44,7 @@ INCLUDE = (
     "remotion/tsconfig.json", "remotion/README.md",
     "web_dashboard.py", "requirements.txt", "requirements-optional.txt", ".env.example",
     "README.md", "START_HERE.txt", "START_HERE_NEW_PC.md", "START_DASHBOARD.bat",
+    "hub.py", "START_HUB.bat",
     "MULTIPLE_YOUTUBE_CHANNELS.md", "MOVE_TO_NEW_PC.md", "GITHUB_ACTIONS_SETUP.md",
     "FREE_IMAGE_SETUP.md", "ADD_MORE_UPLOAD_QUOTA.md",
 )

@@ -594,6 +594,12 @@ def run_sync(b: dict, apply: bool) -> dict:
     m = master()
     if b.get("master"):
         raise ValueError("The master is where the code comes from; it is not updated.")
+    if b.get("no_sync"):
+        # An older bot added as it is (its own code, channels and keys): the
+        # master's code would remove features it still has, until those are
+        # moved into the master. Set "no_sync": false in hub.json to allow it.
+        raise ValueError(f"{b['name']} keeps its own code (\"no_sync\" in {REGISTRY}); "
+                         "the master's code is not copied into it.")
     master_folder = Path(m["folder"])
     cmd = [_python_for(m), str(master_folder / "scripts" / "sync_bots.py"),
            "--target", b["folder"], "--profile", _profile_arg({**b, "profile": b.get("profile")}, master_folder)]

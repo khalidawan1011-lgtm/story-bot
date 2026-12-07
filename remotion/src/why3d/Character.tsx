@@ -146,8 +146,8 @@ const Arm: React.FC<{ side: 1 | -1; a: ArmPose; mat: THREE.Material; skin: THREE
 
 export const Character: React.FC<{
   who: Who; x: number; z?: number; rotY?: number; expr: Expr; pose: Pose; talking: boolean;
-  speaking: boolean; t: number; phase: number; walkIn?: number;
-}> = ({ who, x, z = 0, rotY = 0, expr, pose: p, speaking, t, phase, walkIn = 0 }) => {
+  speaking: boolean; t: number; phase: number; walkIn?: number; delay?: number; enterDist?: number;
+}> = ({ who, x, z = 0, rotY = 0, expr, pose: p, speaking, t, phase, walkIn = 0, delay = 0, enterDist = 1.4 }) => {
   const look = LOOKS[who];
   const mats = useMemo(() => ({
     skin: new THREE.MeshStandardMaterial({ color: SKIN, roughness: 0.5, emissive: "#3a2216", emissiveIntensity: 0.35 }), body: std(look.body, 0.65), legs: std(look.legs, 0.7), shoe: std(look.shoe, 0.5),
@@ -163,13 +163,14 @@ export const Character: React.FC<{
     return { c, tex, mat: new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.5, depthWrite: false, emissive: "#3a2216", emissiveMap: tex, emissiveIntensity: 0.25 }) };
   }, []);
 
-  // walk in from the side during the first `walkIn` seconds
-  const w = walkIn > 0 ? Math.min(1, t / walkIn) : 1;
-  const ease = 1 - Math.pow(1 - w, 2);
-  const startX = x + (x < 0 ? -1.4 : 1.4);
+  // walk in from the nearer side during `walkIn` seconds, starting after
+  // `delay` (several newcomers enter one after another, never on top of each other)
+  const w = walkIn > 0 ? Math.min(1, Math.max(0, t - delay) / walkIn) : 1;
+  const ease = w < 1 ? w * (2 - w) * 0.85 + w * 0.15 : 1;
+  const startX = x + (x < -0.05 ? -enterDist : enterDist);
   const px = walkIn > 0 ? startX + (x - startX) * ease : x;
   const walking = walkIn > 0 && w < 1;
-  const step = walking ? Math.sin(t * 14) : 0;
+  const step = walking ? Math.sin((t - delay) * 13) : 0;
 
   const blink = ((t + phase) % 3.4) < 0.11;
   const mouth = speaking ? 0.35 + 0.65 * Math.abs(Math.sin(t * 17 + phase)) : 0;
@@ -178,12 +179,13 @@ export const Character: React.FC<{
   face.tex.needsUpdate = true;
 
   const breathe = 1 + Math.sin(t * 2.4 + phase) * 0.015;
-  const bob = walking ? Math.abs(Math.sin(t * 14)) * 0.04 : 0;
+  // a walk bob: up on every step, a little sway of the body
+  const bob = walking ? Math.abs(Math.sin((t - delay) * 13)) * 0.05 : 0;
   const headTilt = expr === "think" ? 0.16 : speaking ? Math.sin(t * 5 + phase) * 0.05 : Math.sin(t * 1.3 + phase) * 0.03;
   const headNod = speaking ? Math.sin(t * 7.5 + phase) * 0.05 : 0;
   const R = 0.31;
   const headY = 1.36;
-  const turn = walking ? (x < startX ? -0.5 : 0.5) : 0;
+  const turn = walking ? (x < startX ? -0.7 : 0.7) : 0;
 
   return (
     <group position={[px, bob, z]} rotation={[0, rotY + turn, 0]} scale={look.scale}>

@@ -238,7 +238,7 @@ def _make_b(lesson, channel, work: Path, a_path: Path) -> Path | None:
             return None  # never a generic card on the map channel
         return compose(lesson.title, frame, out, vertical=False,
                        channel_id=str(getattr(channel, "id", "") or ""))
-    if style in ("future", "mystery", "doodle", "stick"):
+    if style in ("future", "mystery", "doodle", "stick", "3d"):
         # A new AI plan: other headline words and another picture.
         from .thumbnails import create_thumbnail
 

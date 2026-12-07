@@ -61,7 +61,10 @@ class Channel:
     # How scenes are pictured (channel_factory.VISUALS): "stock", "cartoon",
     # "still"; "map" draws the story on a satellite map (map_video.py) and
     # "stick" draws every sentence as chalk stick figures on a black board
-    # (stick_video.py; pair it with "thumbnail_style": "stick").
+    # (stick_video.py; pair it with "thumbnail_style": "stick"); "3d" films
+    # every sentence as a real 3D cartoon shot with a recurring cast (kid,
+    # teacher, boss) in generic sets (why3d_video.py; pair it with
+    # "thumbnail_style": "3d"). 3D renders slowly on a CPU (~14 s a second).
     visuals: str = ""
     # Picture style for the lines no camera can film (a joke, "if your dog could
     # talk"): those scenes are drawn in this style instead of stock footage, on
@@ -113,7 +116,8 @@ class Channel:
     story_arc: bool = True
     # The look of a topic channel's thumbnail: "space" (space_thumbnail.py) or
     # "earth" (earth_thumbnail.py), "stick" (stick_thumbnail.py: chalk stick
-    # figures and a 2-4 word handwritten headline); empty keeps the ordinary one.
+    # figures and a 2-4 word handwritten headline), "3d" (why3d_thumbnail.py: a
+    # 3D studio still and a big headline); empty keeps the ordinary one.
     thumbnail_style: str = ""
     # Where scene clips come from, in order: "nasa", "commons", "pexels",
     # "pixabay" (clip_sources.py); empty = Pexels then Pixabay.

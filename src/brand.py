@@ -29,6 +29,7 @@ STYLE_NAMES = {
     "doodle": "Doodle cartoon question (animal curiosities)",
     "map": "History map (satellite map, headline, year stamp)",
     "stick": "Stick figures on a chalkboard (social psychology)",
+    "3d": "3D cartoon still with a big headline (why things are made like this)",
 }
 
 
@@ -166,6 +167,8 @@ STYLE_SAMPLE_TITLES = {
                "short": "Do Fish Ever Sleep?"},
     "stick": {"long": "Why Some People Are Instantly Easy to Talk To",
               "short": "Why Silence Feels So Awkward"},
+    "3d": {"long": "Why Do Pencils Have Six Sides?",
+           "short": "Why Are Soda Cans Shaped Like That?"},
 }
 
 

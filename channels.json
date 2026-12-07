@@ -326,6 +326,98 @@
       "verified_facts": false,
       "thumbnail_style": "stick",
       "short_scenes": 8
+    },
+    {
+      "id": "whydently",
+      "name": "Whydently",
+      "genre": "everyday design explained",
+      "builtin": false,
+      "lessons_file": "data/whydently_lessons.json",
+      "voice": "en-US-BrianNeural",
+      "made_for_kids": false,
+      "privacy": "public",
+      "category_id": "27",
+      "seo_suffix": "",
+      "image_style": "bright 3D cartoon, soft studio lighting, simple rounded shapes, warm colours",
+      "client_secret": "client_secret.json",
+      "token": "token_whydently.json",
+      "topics_per_day": 3,
+      "slot": 5,
+      "language": "en",
+      "tone": "Curious and fast: a short dramatized moment with the kid, the teacher or the worker runs into an everyday object, the kid asks why it is made that way, and the real engineering reason is revealed step by step, with the payoff near the end. Only real, well-known reasons: never invent numbers, inventors or dates. Short sentences, light humour, under 55 seconds for a Short.",
+      "keywords": [
+        "why are things designed this way",
+        "design secrets of everyday objects",
+        "engineering design explained",
+        "why everyday items look like that",
+        "genius design features",
+        "hidden engineering in plain sight",
+        "why is it shaped like that",
+        "cool engineering facts",
+        "surprising object designs",
+        "everyday design mysteries solved",
+        "how things are engineered",
+        "smart product design",
+        "why do we use this design",
+        "industrial design secrets",
+        "brilliant design details",
+        "engineering secrets revealed"
+      ],
+      "visuals": "3d",
+      "thumbnail_style": "3d",
+      "ideas": [
+        "Why Escalators Have Little Brushes on the Sides",
+        "Why Airplane Windows Are Always Oval",
+        "Why Hard Hats Have a Ridge on Top",
+        "Why Manhole Covers Are Round",
+        "Why Traffic Lights Have Hoods Over the Lights",
+        "Why Tape Measures Have a Loose Hook",
+        "Why Barcodes Have Those Extra Lines",
+        "Why Pencils Are Hexagonal Instead of Round",
+        "Why Keys Have Random Cuts and Grooves",
+        "Why Shopping Cart Wheels Drift",
+        "Why Fire Hydrants Are Painted Bright Colors",
+        "Why Soda Cans Have Dented Bottoms",
+        "Why Elevator Mirrors Exist",
+        "Why Shipping Containers Have Ridges",
+        "Why Stop Signs Are Octagonal",
+        "Why Sneakers Have Those Extra Top Eyelets",
+        "Why Padlocks Have a Tiny Hole at the Bottom",
+        "Why Golf Balls Have Dimples",
+        "Why Airplane Black Boxes Are Bright Orange",
+        "Why Paper Clips Have That Wavy Shape",
+        "Why Coffee Cups Have a Tiny Hole in the Lid",
+        "Why Jeans Have Tiny Copper Rivets",
+        "Why USB Plugs Take Three Tries to Fit",
+        "Why Highway Guardrails Are Curved",
+        "Why Milk Jugs Have Grooved Handles",
+        "Why Construction Cranes Don't Fall Over",
+        "Why Streetlights Turn Orange at Night",
+        "Why Bridges Have Hinges in the Middle"
+      ],
+      "topic": "Why everyday objects, vehicles, buildings and tools are designed the way they are, told as short 3D cartoon stories.",
+      "long_days": [
+        "Sat"
+      ],
+      "long_scenes": 20,
+      "short_scenes": 10,
+      "release_shorts": [
+        "09:00",
+        "14:00",
+        "20:00"
+      ],
+      "release_long": [
+        "16:00"
+      ],
+      "early_subscribe_call": true,
+      "music_mood": "uplift",
+      "description_footer": "A dramatized 3D story; the design reasons are real engineering. Animations are made with the help of AI tools and checked before upload.",
+      "competitors": [
+        "https://www.youtube.com/@Timeless_Momentz",
+        "https://www.youtube.com/@curiousgurubrar"
+      ],
+      "created_by": "owner",
+      "created_at": "2026-12-07T21:41:55"
     }
   ]
 }

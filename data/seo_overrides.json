@@ -1,0 +1,289 @@
+{
+  "chronovanta": {
+    "keywords": {
+      "value": [
+        "future technology",
+        "life in 2050",
+        "future science",
+        "ai future",
+        "future of robots",
+        "future cities",
+        "technology 2040",
+        "space colonization",
+        "future of medicine",
+        "brain computer interface",
+        "fusion energy",
+        "hyperloop",
+        "human future",
+        "longevity science",
+        "world in 2100",
+        "emerging technology"
+      ],
+      "base": [
+        "future technology",
+        "life in 2050",
+        "future science",
+        "ai future",
+        "future of robots",
+        "future cities",
+        "technology 2040",
+        "human future",
+        "space colonization",
+        "future of medicine",
+        "brain computer interface",
+        "fusion energy",
+        "longevity science",
+        "world in 2100",
+        "emerging technology"
+      ],
+      "at": "2026-12-07T20:00:25+00:00"
+    },
+    "ideas": {
+      "value": [
+        "Could Fusion Energy Power Future Cities by 2050?",
+        "Could Brain Computer Interfaces Replace Smartphones by 2045?",
+        "Could Autonomous AI Swarms Solve Global Traffic by 2050?",
+        "Could Thorium Reactors Power Future Space Colonies?",
+        "Could Hyperloop Networks Connect Major Continents by 2060?",
+        "Could Age Reversal Technology Become Available by 2050?",
+        "Could Next-Generation Space Elevators Reach Orbit by 2055?",
+        "Could Open-Source AI Models Outpace Proprietary Labs?",
+        "What Will the World Look Like in 2050?",
+        "7 Technologies That Could Transform Life by 2040",
+        "Could AI Replace Millions of Jobs by 2035?",
+        "Will Humans Ever Stop Aging?",
+        "Could Robots Run Entire Cities?",
+        "What Would a City on Mars Really Need?",
+        "Could Brain Chips Change Human Intelligence?",
+        "What Happens If AI Becomes Smarter Than Humans?",
+        "Could Fusion Power Change the Energy Industry?",
+        "How Might Humans Live in the Year 2100?"
+      ],
+      "base": [
+        "What Will the World Look Like in 2050?",
+        "7 Technologies That Could Transform Life by 2040",
+        "Could AI Replace Millions of Jobs by 2035?",
+        "Will Humans Ever Stop Aging?",
+        "Could Robots Run Entire Cities?",
+        "What Would a City on Mars Really Need?",
+        "Could Brain Chips Change Human Intelligence?",
+        "What Happens If AI Becomes Smarter Than Humans?",
+        "Could Fusion Power Change the Energy Industry?",
+        "How Might Humans Live in the Year 2100?"
+      ],
+      "at": "2026-12-07T20:00:25+00:00"
+    },
+    "early_subscribe_call": {
+      "value": true,
+      "base": null,
+      "at": "2026-12-07T20:00:25+00:00"
+    },
+    "seo_notes": {
+      "value": [
+        "Title formula: Could [Future Technology] Transform [Industry/Location] by [Year]?",
+        "Title formula: How [Advanced Science Concept] Solves [Specific Problem] in [Field]",
+        "Title formula: Why [AI/Tech Trend] Is Changing [Subject] Faster Than Expected",
+        "Title formula: What Happens When [Emerging Innovation] Meets [Future Milestone]?",
+        "Fix: Hook viewers within the first 2 seconds by stating a direct, high-stakes question rather than a slow setup.",
+        "Fix: Front-load exact-match search terms like 'future technology' and 'life in 2050' in the first 150 characters of the description.",
+        "Fix: Track CTR closely in YouTube Studio to ensure titles and thumbnails are driving higher initial conversion.",
+        "Fix: Use high-performing Shorts as teasers to funnel viewers into comprehensive long-form deep dives."
+      ],
+      "base": null,
+      "at": "2026-12-07T20:00:25+00:00"
+    }
+  },
+  "pastveil_mysteries": {
+    "keywords": {
+      "value": [
+        "unsolved historical mysteries",
+        "lost civilizations",
+        "ancient secrets",
+        "forgotten empires",
+        "mysterious artifacts",
+        "unexplained history",
+        "ancient mysteries revealed",
+        "lost history",
+        "unsolved history mysteries",
+        "unsolved ancient mysteries",
+        "lost civilizations documentary",
+        "mysterious ancient artifacts",
+        "historical enigmas",
+        "ancient ruins secrets"
+      ],
+      "base": [
+        "unsolved historical mysteries",
+        "lost civilizations",
+        "ancient secrets",
+        "forgotten empires",
+        "historical enigmas",
+        "mysterious artifacts",
+        "unexplained history",
+        "ancient mysteries revealed",
+        "lost history",
+        "ancient ruins secrets"
+      ],
+      "at": "2026-12-07T20:04:27+00:00"
+    },
+    "ideas": {
+      "value": [
+        "Unsolved Historical Mysteries: The Disappearance of Roanoke",
+        "Lost Civilizations: Inside the Mercury Lock of Emperor Qin",
+        "Ancient Secrets: Where Is the Lost Tomb of Alexander the Great?",
+        "Mysterious Artifacts: The Antikythera Mechanism Explained",
+        "Unexplained History: The Whispering Cask of the Kronan",
+        "Unsolved Historical Mysteries: Flight 19 Vanished Without A Trace",
+        "Ancient Secrets of the Voynich Manuscript",
+        "Lost Civilizations: The Obsidian Tears of Tepozteco",
+        "The Disappearance of the Roanoke Colony Finally Explained",
+        "What Really Happened Inside the Great Pyramid's Hidden Chamber?",
+        "The Cursed Treasure of the Copper Scroll",
+        "The Lost Underground City Beneath Modern Streets",
+        "Unsolved Mysteries of the Ancient Mayan Collapse"
+      ],
+      "base": [
+        "The Disappearance of the Roanoke Colony Finally Explained",
+        "What Really Happened Inside the Great Pyramid's Hidden Chamber?",
+        "The Cursed Treasure of the Copper Scroll",
+        "The Lost Underground City Beneath Modern Streets",
+        "Unsolved Mysteries of the Ancient Mayan Collapse"
+      ],
+      "at": "2026-12-07T20:04:27+00:00"
+    },
+    "seo_notes": {
+      "value": [
+        "Title formula: Unsolved Historical Mysteries: [Topic] Explained",
+        "Title formula: Lost Civilizations: How [Ancient Event] Changed History",
+        "Title formula: Ancient Secrets: The Truth Behind [Artifact or Mystery]",
+        "Title formula: Unexplained History: What Happened to [Historical Figure or Group]?",
+        "Fix: Structure long-form content with stronger mid-video retention loops and create explicit bridge content between popular shorts and deep-dive long videos.",
+        "Fix: Standardize all uploads to use 10-15 highly specific tags first, followed by broader category tags, keeping the total under 450 characters.",
+        "Fix: Connect and review YouTube Analytics to identify exact drop-off timestamps and tailor long-form pacing accordingly.",
+        "Fix: Ensure the primary keyword and a compelling hook are placed within the first 150 characters of every video description."
+      ],
+      "base": null,
+      "at": "2026-12-07T20:04:27+00:00"
+    }
+  },
+  "whydently": {
+    "keywords": {
+      "value": [
+        "why are things designed this way",
+        "why things are designed this way",
+        "engineering design explained",
+        "engineering design process explained",
+        "design secrets of everyday objects",
+        "why everyday items look like that",
+        "genius design features",
+        "hidden engineering in plain sight",
+        "why is it shaped like that",
+        "cool engineering facts",
+        "surprising object designs",
+        "everyday design mysteries solved",
+        "how things are engineered",
+        "smart product design",
+        "why do we use this design",
+        "industrial design secrets",
+        "brilliant design details",
+        "engineering secrets revealed"
+      ],
+      "base": [
+        "why are things designed this way",
+        "design secrets of everyday objects",
+        "engineering design explained",
+        "why everyday items look like that",
+        "genius design features",
+        "hidden engineering in plain sight",
+        "why is it shaped like that",
+        "cool engineering facts",
+        "surprising object designs",
+        "everyday design mysteries solved",
+        "how things are engineered",
+        "smart product design",
+        "why do we use this design",
+        "industrial design secrets",
+        "brilliant design details",
+        "engineering secrets revealed"
+      ],
+      "at": "2026-12-07T20:48:36+00:00"
+    },
+    "ideas": {
+      "value": [
+        "Why Are Things Designed This Way: Everyday Objects",
+        "Engineering Design Explained in Common Products",
+        "Design Secrets of Everyday Objects You Missed",
+        "Why Everyday Items Look Like That: The Engineering",
+        "Genius Design Features Hiding in Plain Sight",
+        "Why Is It Shaped Like That? Object Design Explained",
+        "Surprising Object Designs and How They Work",
+        "Smart Product Design Mysteries Solved",
+        "Why Escalators Have Little Brushes on the Sides",
+        "Why Airplane Windows Are Always Oval",
+        "Why Hard Hats Have a Ridge on Top",
+        "Why Manhole Covers Are Round",
+        "Why Traffic Lights Have Hoods Over the Lights",
+        "Why Tape Measures Have a Loose Hook",
+        "Why Barcodes Have Those Extra Lines",
+        "Why Pencils Are Hexagonal Instead of Round",
+        "Why Keys Have Random Cuts and Grooves",
+        "Why Shopping Cart Wheels Drift",
+        "Why Fire Hydrants Are Painted Bright Colors",
+        "Why Soda Cans Have Dented Bottoms",
+        "Why Elevator Mirrors Exist",
+        "Why Shipping Containers Have Ridges",
+        "Why Stop Signs Are Octagonal",
+        "Why Sneakers Have Those Extra Top Eyelets",
+        "Why Padlocks Have a Tiny Hole at the Bottom",
+        "Why Golf Balls Have Dimples",
+        "Why Airplane Black Boxes Are Bright Orange",
+        "Why Paper Clips Have That Wavy Shape",
+        "Why Coffee Cups Have a Tiny Hole in the Lid",
+        "Why Jeans Have Tiny Copper Rivets"
+      ],
+      "base": [
+        "Why Escalators Have Little Brushes on the Sides",
+        "Why Airplane Windows Are Always Oval",
+        "Why Hard Hats Have a Ridge on Top",
+        "Why Manhole Covers Are Round",
+        "Why Traffic Lights Have Hoods Over the Lights",
+        "Why Tape Measures Have a Loose Hook",
+        "Why Barcodes Have Those Extra Lines",
+        "Why Pencils Are Hexagonal Instead of Round",
+        "Why Keys Have Random Cuts and Grooves",
+        "Why Shopping Cart Wheels Drift",
+        "Why Fire Hydrants Are Painted Bright Colors",
+        "Why Soda Cans Have Dented Bottoms",
+        "Why Elevator Mirrors Exist",
+        "Why Shipping Containers Have Ridges",
+        "Why Stop Signs Are Octagonal",
+        "Why Sneakers Have Those Extra Top Eyelets",
+        "Why Padlocks Have a Tiny Hole at the Bottom",
+        "Why Golf Balls Have Dimples",
+        "Why Airplane Black Boxes Are Bright Orange",
+        "Why Paper Clips Have That Wavy Shape",
+        "Why Coffee Cups Have a Tiny Hole in the Lid",
+        "Why Jeans Have Tiny Copper Rivets",
+        "Why USB Plugs Take Three Tries to Fit",
+        "Why Highway Guardrails Are Curved",
+        "Why Milk Jugs Have Grooved Handles",
+        "Why Construction Cranes Don't Fall Over",
+        "Why Streetlights Turn Orange at Night",
+        "Why Bridges Have Hinges in the Middle"
+      ],
+      "at": "2026-12-07T20:48:36+00:00"
+    },
+    "seo_notes": {
+      "value": [
+        "Title formula: Why [Object] Is Designed This Way (Example: Why Commercial Airplane Windows Are Designed This Way)",
+        "Title formula: The Engineering Design Behind [Object] (Example: The Engineering Design Behind the Coffee Lid)",
+        "Title formula: Genius Design Features in [Category] (Example: Genius Design Features in Everyday Kitchen Tools)",
+        "Title formula: Why Is [Object] Shaped Like That? (Example: Why Is the Pringles Can Shaped Like That?)",
+        "Fix: Review audience retention graphs and CTR in YouTube Studio after the first 5 videos reach 1,000 views each.",
+        "Fix: Manually track top 5 design channels and note their view velocities and title structures.",
+        "Fix: Rely heavily on high-intent search optimization for titles and descriptions to capture organic discovery traffic."
+      ],
+      "base": null,
+      "at": "2026-12-07T20:48:36+00:00"
+    }
+  }
+}

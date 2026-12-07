@@ -29,6 +29,8 @@ if errorlevel 1 (
 )
 
 :run
+rem A file the PC package had to cut into pieces (the database) is joined here.
+".venv\Scripts\python.exe" scripts\join_pieces.py
 echo.
 echo Dashboard URL:  http://127.0.0.1:8000
 echo (A browser tab opens automatically. Close this window to stop the bot.)

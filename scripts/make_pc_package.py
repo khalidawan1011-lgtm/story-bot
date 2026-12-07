@@ -44,6 +44,8 @@ SKIP_NAMES = {"dashboard_automation.txt", "github_sync.json"}
 # Already compressed: deflate cannot shrink them, so they go last (part 2+ when
 # the package is split) and part 1 alone holds a working dashboard.
 MEDIA_SUFFIXES = {".mp3", ".mp4", ".wav", ".m4a", ".jpg", ".jpeg", ".png", ".webp", ".gif", ".ttf", ".otf"}
+# A file too big for one part is packed as <name>.piece1of2, .piece2of2 ...
+PIECE_MARK = ".piece"
 # A .bat with LF line ends (a Linux checkout) can make cmd lose its :labels.
 CRLF_SUFFIXES = {".bat", ".cmd"}
 
@@ -111,9 +113,23 @@ def write_package(target: Path, root: Path = ROOT, max_part_bytes: int | None = 
     order = sorted(files, key=lambda n: (Path(n).suffix.lower() in MEDIA_SUFFIXES, n))
     parts: list[list[tuple[str, bytes]]] = [[]]
     used = 0
+    items: list[tuple[str, bytes, int]] = []
     for name, data in [*entries, *((n, _content(n, files[n])) for n in order)]:
         # Local header + central directory entry (+ zip64 extras), generously.
         size = _deflated_size(data) + 2 * len(name.encode("utf-8")) + 200
+        if max_part_bytes and size + 1024 > max_part_bytes:
+            # One file bigger than a part (the history database can be): cut it
+            # into pieces, each in its own part. START_DASHBOARD.bat joins them
+            # (scripts/join_pieces.py) before the dashboard opens.
+            step = max_part_bytes - 256 * 1024
+            count = (len(data) + step - 1) // step
+            for i in range(count):
+                piece = data[i * step:(i + 1) * step]
+                piece_name = f"{name}{PIECE_MARK}{i + 1}of{count}"
+                items.append((piece_name, piece, _deflated_size(piece) + 2 * len(piece_name) + 200))
+            continue
+        items.append((name, data, size))
+    for name, data, size in items:
         if max_part_bytes and size + 1024 > max_part_bytes:
             raise SystemExit(f"{name} alone is too big for one part ({size / 1048576:.1f} MB)")
         if max_part_bytes and parts[-1] and used + size + 1024 > max_part_bytes:

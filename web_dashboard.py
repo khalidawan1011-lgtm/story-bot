@@ -4376,6 +4376,11 @@ Content Posting API (video.upload): the tool sends my finished videos to my TikT
         {% if not studio.analytics_on %}<form method="post" action="/analytics-connect"><input type="hidden" name="channel" value="{{ch.id}}"><button class="ghost sm" type="submit">Connect Analytics</button></form>{% endif %}
       </div>
     </div>
+    {% if a.applied and a.applied.applied %}
+    <div style="margin-top:14px"><b>🤖 Applied by the SEO Expert</b> <span class="hint">These settings changed by themselves and every new video uses them. Change one yourself and yours wins.</span></div>
+    <ul style="margin:6px 0 0 18px">{% for line in a.applied.applied %}<li>{{line}}</li>{% endfor %}</ul>
+    {% if a.applied.advice %}<div class="hint" style="margin-top:6px">Only advice (no setting can do these): {{ a.applied.advice|length }} point(s) below.</div>{% endif %}
+    {% endif %}
     {% if a.problems %}
     <div style="margin-top:14px"><b>3 things to do now</b></div>
     <div class="st-steps">{% for p in a.problems[:3] %}

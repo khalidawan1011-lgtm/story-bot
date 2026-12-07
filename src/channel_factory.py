@@ -50,6 +50,7 @@ VISUALS = {
     "cartoon": "Animated cartoon pictures (free)",
     "still": "AI pictures with camera movement",
     "stick": "Stick-figure animation drawn in code (free, no footage)",
+    "3d": "Real 3D cartoon animation (free, slow on CPU)",
 }
 
 _RESERVED_IDS = {"kids", "crime", "love", "horror", "motivation", "trending", "new", "all"}

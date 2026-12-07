@@ -501,9 +501,18 @@ def _run_pipeline_once(
 
     from .map_video import build_for_pipeline, is_map_channel
     from .stick_video import is_stick_channel
+    from .why3d_video import is_3d_channel
 
     map_channel = is_map_channel(channel)
-    if channel is not None and is_stick_channel(channel):
+    if channel is not None and is_3d_channel(channel):
+        # The 3D cartoon channel (why3d_video.py): the lesson's own script, one
+        # 3D shot per beat; thumbnail, SEO, QA and upload are shared.
+        from .why3d_video import build_for_pipeline as build_3d
+
+        map_channel = True  # skips the picture/footage render below, as for the map channel
+        lesson, video_path, audio_path, scene_audio_paths = build_3d(
+            lesson, channel, run_dir, content_type=content_type)
+    elif channel is not None and is_stick_channel(channel):
         # The stick-figure channel (stick_video.py): the lesson's own script,
         # drawn beat by beat; thumbnail, SEO, QA and upload are shared.
         from .stick_video import build_for_pipeline as build_stick

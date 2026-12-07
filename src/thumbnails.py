@@ -1125,10 +1125,12 @@ def create_thumbnail(lesson: Lesson, image_path: Path | None, output_path: Path,
     designed = str(getattr(channel, "thumbnail_style", "") or "")
     if designed == "map":
         return _map_card(lesson, output_path, channel, content_type)
-    if designed in ("future", "mystery", "doodle", "stick"):
+    if designed in ("future", "mystery", "doodle", "stick", "3d"):
         try:
             if designed == "future":
                 from .future_thumbnail import compose_for_lesson
+            elif designed == "3d":
+                from .why3d_thumbnail import compose_for_lesson
             elif designed == "stick":
                 from .stick_thumbnail import compose_for_lesson
             elif designed == "doodle":

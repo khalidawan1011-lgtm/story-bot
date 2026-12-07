@@ -96,3 +96,6 @@ remotion/out/
 data/telegram_offset.json
 # Other channels' videos kept only as local style references (map channel)
 data/map_reference/*.mp4
+
+# Why3D sample: generated voice and timeline
+remotion/public/why3d_tmp/

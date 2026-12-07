@@ -3933,8 +3933,14 @@ PAGE = r"""
           <input type="file" name="client_secret_file" accept=".json,application/json" required>
         </label>
         <button class="green sm" type="submit">Save Separate Project</button>
-        <span class="hint">Then press 🔗 Connect &amp; verify above, and ⬆ Send to GitHub.</span>
+        <span class="hint">Then press 🔗 Connect &amp; verify (next to this box), and ⬆ Send to GitHub.</span>
       </form>
+      {% if accounts %}{% set a0 = accounts[0] %}
+      <form method="post" action="/connect" class="row" style="gap:10px;align-items:center;margin:-2px 0 10px">
+        <input type="hidden" name="channel" value="{{ch.id}}"><input type="hidden" name="account" value="{{a0.id}}">
+        <button class="{{'ghost' if a0.connected else 'green'}}" type="submit">🔗 {{'Reconnect' if a0.connected else 'Connect & verify'}} {{ch.name}}'s YouTube</button>
+        <span class="hint">After saving the JSON: press this, sign in with the Gmail that owns the YouTube channel, pick the channel, then ⬆ Send to GitHub.</span>
+      </form>{% endif %}
       <button type="button" class="ghost sm" id="copy-links">📋 Copy all links</button>
       <div class="hint" style="margin-top:10px"><b>For “Branding links”</b> (click to copy): {% for name, value in branding %}{{name}} <code class="cp" title="Click to copy">{{value}}</code>{{ ' · ' if not loop.last else '' }}{% endfor %}</div>
     </div>

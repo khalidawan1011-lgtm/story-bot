@@ -393,7 +393,7 @@ def _generate_one(channel: Channel, avoid_titles: list[str], scenes: int = SHORT
         f"Return ONLY JSON: {{\"title\": str, \"intro\": str, \"outro\": str, "
         f"\"scenes\": [{{\"label\": str, \"line\": str, {_speech_field(channel)}\"image_prompt\": str}}]}}.\n"
         f"Use exactly {scenes} scenes. 'line' = one narrated sentence of {SHORT_LINE_WORDS} words "
-        f"(the Short must run 60 to 85 seconds). {HOOK_RULE} "
+        f"(the Short must run {'60 to 85' if scenes >= SHORT_SCENES else f'{scenes * 5} to {scenes * 7}'} seconds). {HOOK_RULE} "
         f"'label' = a 2-4 word on-screen caption. 'image_prompt' = a visual "
         f"description of that scene (scene only, no art-style words)."
         + script_rules(channel)
@@ -950,6 +950,8 @@ def generate_genre_topics(channel: Channel, count: int = 5, scenes: int = SHORT_
 
     scenes controls video length: ~5 scenes ≈ 30 sec, ~40 scenes ≈ 5-7 min.
     """
+    if scenes == SHORT_SCENES and int(getattr(channel, "short_scenes", 0) or 0) > 0:
+        scenes = int(channel.short_scenes)
     # The kids channel has a 1,200-topic bank, but those entries are bare words
     # that all render into the same four sentences. Fresh written topics go
     # alongside them in custom_kids_lessons.json and keep their own narration.

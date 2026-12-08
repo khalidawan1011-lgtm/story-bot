@@ -83,6 +83,9 @@ data/dashboard_automation.txt
 
 # Owner music for the videos (src/music_moods.py: data/music/<channel id>/)
 !data/music/**/*.mp3
+# Recorded CC0 sound effects (src/sound_design.py, data/sfx/CREDITS.json)
+!data/sfx/**/*.wav
+!data/sfx/**/*.mp3
 # Which Facebook Pages already had their welcome run started from this PC
 data/welcome_runs.json
 # The channel picture and numbers read from YouTube (cache)

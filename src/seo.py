@@ -10,6 +10,8 @@ from .models import Lesson
 TITLE_LIMIT = 100
 DESCRIPTION_LIMIT = 5000
 TAGS_TOTAL_LIMIT = 450
+# More tags than this add nothing and mostly drift off the video's subject.
+MAX_TAGS = 15
 MAX_TAG_LENGTH = 45
 MIN_STRONG_TAGS = 12
 
@@ -387,30 +389,22 @@ def _long_metadata(lesson: Lesson, channel=None) -> dict[str, object]:
     suffix = suffix.replace("Shorts", "").replace("Short", "").strip(" |")
     clean_title = _clean_publish_title(lesson.title)
     labels = [scene.label for scene in lesson.scenes]
-    keywords = _keyword_phrases(lesson)
     core = _with_urdu(channel, list(getattr(channel, "keywords", ()) or ()) or _GENRE_KEYWORDS.get(genre, [genre]))
+    tags = _video_tags(lesson, channel, core, clean_title, [f"{genre} explained", f"{genre} documentary"])
     title = _seo_title(clean_title, f"| {suffix}" if suffix else ("" if getattr(channel, "title_limit", 0) else f"| {genre.title()} Video"),
-                       _title_keywords(channel, core), int(getattr(channel, "title_limit", 0) or 0))
+                       _title_keywords(channel, core), _title_limit(channel))
 
     # Real scene times only (build_metadata's run_dir). The old fixed 300/n
     # second steps pointed chapters at the wrong scenes, so without timings
     # there are no chapters at all.
     chapters = list(_CHAPTERS)
     description = _assemble_description([
-        lesson.intro or f"Enjoy this complete {genre} video: {clean_title}.",
+        _opening(clean_title, lesson.intro),
         (STORY_MARKER, _story_body(lesson, skip_intro=True)),
         ("Chapters:\n" + "\n".join(chapters)) if chapters else "",
         _label_block(labels, 20),
-        _keyword_line(core[:5] + keywords[:5]),
-        f"Subscribe for a full-length {genre} video every week.",
-        _hashtags(genre, core[:3] + keywords[:3], "long"),
-    ])
-    tags = _pack_tags([
-        *core,
-        clean_title.lower(),
-        *keywords,
-        f"{genre} video", f"full {genre} video", "storytime", "long video",
-        *[f"{keyword} explained" for keyword in keywords[:3]],
+        _comment_line(genre),
+        _hashtags(genre, [t for t in tags[1:3]], "long"),
     ])
     return {"title": title, "description": description, "tags": tags}
 
@@ -418,31 +412,23 @@ def _news_metadata(lesson: Lesson, channel, content_type: str) -> dict[str, obje
     """News SEO: no 'story/storytime' wording, and a factual-reporting notice."""
     clean_title = _clean_publish_title(lesson.title)
     labels = [scene.label for scene in lesson.scenes]
-    keywords = _keyword_phrases(lesson)
     core = _GENRE_KEYWORDS["trending"]
     subject = clean_title.lower()
+    tags = _video_tags(lesson, channel, list(getattr(channel, "keywords", ()) or ()) or core, clean_title,
+                       ["news explained", "world news"] + (["news shorts"] if content_type != "long" else []))
     # A news channel with no seo_suffix (the kids/stories bot's World Trending,
     # its owner's choice 2026-12-02) gets nothing tacked on either.
     title = _seo_title(clean_title, channel.seo_suffix, core[:2] if channel.seo_suffix else [],
-                       int(getattr(channel, "title_limit", 0) or 0))
+                       _title_limit(channel))
 
     description = _assemble_description([
-        lesson.intro or f"What is happening with {subject}, and why it matters.",
+        _opening(clean_title, lesson.intro or f"What is happening with {subject}, and why it matters."),
         (STORY_MARKER, _story_body(lesson, skip_intro=True)),
         _label_block(labels, 20),
-        _keyword_line(core[:4] + keywords[:6]),
         "This is an explainer based on publicly reported headlines. Details can "
         "change as a story develops — always check current sources before "
         "drawing conclusions.",
-        _hashtags("trending", ["worldnews", "breakingnews", "explained", *keywords[:3]], content_type),
-    ])
-    tags = _pack_tags([
-        *core,
-        subject,
-        *keywords,
-        "what happened", "news analysis", "news story",
-        *[f"{keyword} news" for keyword in keywords[:3]],
-        *(["news shorts", "shorts"] if content_type != "long" else ["full news explainer"]),
+        _hashtags("trending", ["worldnews", *tags[1:2]], content_type),
     ])
     return {"title": title, "description": description, "tags": tags}
 
@@ -474,6 +460,45 @@ def _seo_title(hook: str, suffix: str, keywords: list[str], limit: int = 0) -> s
     return title
 
 
+# Titles longer than this are cut in YouTube search; a channel's own
+# title_limit still wins (SEO Expert scorecard, 2026-12-09).
+SEARCH_TITLE_LIMIT = 70
+
+
+def _title_limit(channel) -> int:
+    return int(getattr(channel, "title_limit", 0) or 0) or SEARCH_TITLE_LIMIT
+
+
+def _opening(hook: str, intro: str) -> str:
+    """The first lines (shown in search) must carry the title's subject; an
+    intro that never names it gets the title in front."""
+    from .title_check import _NOT_ENTITY, _stem, _words
+
+    intro = " ".join(str(intro or "").split())
+    wanted = {_stem(w) for w in _words(hook) if len(w) > 3 and w not in _NOT_ENTITY}
+    if intro and wanted & {_stem(w) for w in _words(intro[:150])}:
+        return intro
+    return f"{hook.rstrip('?.!')}{'?' if hook.strip().endswith('?') else '.'} {intro}".strip()
+
+
+def _video_tags(lesson: Lesson, channel, core: list[str], hook: str, extra: list[str]) -> list[str]:
+    """At most 15 tags, all about this video: its title, the names it says,
+    the channel keywords it supports and its real chapter names. No chopped
+    title pairs ("captured without")."""
+    from .title_check import entities
+
+    story = _story_body(lesson)
+    genre_words = _genre_of(channel).split()
+    relevant = _relevant_keywords(core, f"{hook} {story}", genre_words) or core[:1]
+    names = [n.lower() for n in entities(story, limit=8)]
+    labels = [label.lower() for label in _real_labels([scene.label for scene in lesson.scenes])[:4]]
+    return _pack_tags([hook.lower(), *names[:6], *relevant, *labels, *extra])[:MAX_TAGS]
+
+
+def _comment_line(genre: str) -> str:
+    return f"New {genre} videos every week. What should we explain next? Tell us in the comments."
+
+
 def _genre_metadata(lesson: Lesson, channel) -> dict[str, object]:
     genre = channel.genre
     if genre == "trending":
@@ -481,28 +506,20 @@ def _genre_metadata(lesson: Lesson, channel) -> dict[str, object]:
     if str(getattr(channel, "visuals", "") or "") == "map":
         return _map_metadata(lesson, channel)
     labels = [scene.label for scene in lesson.scenes]
-    keywords = _keyword_phrases(lesson)
     core = _with_urdu(channel, list(getattr(channel, "keywords", ()) or ()) or _GENRE_KEYWORDS.get(genre, [genre]))
     hook = _clean_publish_title(lesson.title)
-    title = _seo_title(hook, channel.seo_suffix, _title_keywords(channel, core),
-                       int(getattr(channel, "title_limit", 0) or 0))
+    title = _seo_title(hook, channel.seo_suffix, _title_keywords(channel, core), _title_limit(channel))
+    tags = _video_tags(lesson, channel, core, hook, [f"{genre} shorts"])
 
+    # No "Topics covered" fragments, "Part N" lists or one copied sign-off
+    # line on every video (SEO Expert scorecard, 2026-12-09).
     description = _assemble_description([
-        lesson.intro or f"A {genre} story: {hook}.",
+        _opening(hook, lesson.intro),
         # The full story text: this is what YouTube search actually reads.
         (STORY_MARKER, _story_body(lesson, skip_intro=True)),
         _label_block(labels, 15),
-        _keyword_line(core[:5] + keywords[:5]),
-        "Subscribe for a new " + genre + " story every day, and tell us in the "
-        "comments which part hit hardest.",
-        _hashtags(genre, core[:3] + keywords[:3], "short"),
-    ])
-    tags = _pack_tags([
-        *core,
-        hook.lower(),
-        *keywords,
-        f"{genre} shorts", f"{genre} story shorts", "shorts", "short story",
-        *[f"{keyword} story" for keyword in keywords[:4]],
+        _comment_line(genre),
+        _hashtags(genre, [t for t in tags[1:3]], "short"),
     ])
     return {"title": title, "description": description, "tags": tags}
 
@@ -517,14 +534,15 @@ _MAP_GENERIC_WORDS = {
 }
 
 
-def _relevant_keywords(core: list[str], text: str) -> list[str]:
+def _relevant_keywords(core: list[str], text: str, generic: list[str] | tuple = ()) -> list[str]:
     """Channel keywords this video actually supports."""
     from .title_check import _stem, _words
 
     said = {_stem(w) for w in _words(text)}
+    skip = _MAP_GENERIC_WORDS | {w.lower() for w in generic}
     kept = []
     for keyword in core:
-        specific = [w for w in _words(keyword) if w not in _MAP_GENERIC_WORDS]
+        specific = [w for w in _words(keyword) if w not in skip]
         if all(_stem(w) in said for w in specific):
             kept.append(keyword)
     return kept
@@ -572,11 +590,11 @@ def _map_metadata(lesson: Lesson, channel) -> dict[str, object]:
         summary.append(line)
     ending = lines[-1] if len(lines) > len(summary) else ""
     name_tags = []
-    for name in names[:3]:
+    for name in names[:2]:
         squashed = re.sub(r"[^a-z0-9]", "", name.lower())
         if 3 <= len(squashed) <= 24:
             name_tags.append(f"#{squashed}")
-    hashtags = " ".join(dict.fromkeys([*name_tags, "#history", "#geography", "#maps", "#shorts"]))
+    hashtags = " ".join(dict.fromkeys([*name_tags, "#history", "#maps", "#shorts"]))
     description = _assemble_description([
         " ".join(summary),
         ending,

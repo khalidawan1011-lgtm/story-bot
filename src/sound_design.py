@@ -40,11 +40,22 @@ SOUNDS = {
                 "s=44100:d={d},lowpass=f=900"),
 }
 
+# Recorded sounds in data/sfx/<role>/ (CC0, see data/sfx/CREDITS.json), named
+# "lib:<role>" in a palette. Each video picks its own file from the role, so
+# the same sting is not on every video. A missing folder falls back to the
+# synthesised sound named here.
+SFX_DIR = Path(__file__).resolve().parent.parent / "data" / "sfx"
+LIB_FALLBACK = {"swish": "whoosh", "pop": "pop", "pizzi": "sparkle", "steel": "sparkle"}
+
 # Per channel style: (hook, transition, bed, transition level dB, bed level dB)
 PALETTES = {
     "future": ("boom", "whoosh", "hum_bed", -15, -33),
     "mystery": ("boom", "deep_whoosh", "wind_bed", -19, -31),
-    "doodle": ("sparkle", "pop", None, -17, 0),
+    # Cartoon looks get real playful sounds: a short pizzicato or steel-drum
+    # sting on the first frame, a swish into every cut.
+    "doodle": ("lib:pop", "lib:swish", None, -15, 0),
+    "stick": ("lib:pizzi", "lib:swish", None, -15, 0),
+    "3d": ("lib:steel", "lib:swish", None, -15, 0),
 }
 DEFAULT = ("boom", "whoosh", None, -20, 0)
 
@@ -60,7 +71,25 @@ def palette(channel) -> tuple:
     return PALETTES.get(style, DEFAULT)
 
 
-def _make(name: str, out: Path, duration: float = 0.0) -> Path:
+def _library_file(role: str, seed: str) -> Path | None:
+    import hashlib
+
+    files = sorted(p for p in (SFX_DIR / role).glob("*") if p.suffix.lower() in (".ogg", ".wav", ".mp3"))
+    if not files:
+        return None
+    return files[int(hashlib.sha1(f"{seed}:{role}".encode()).hexdigest(), 16) % len(files)]
+
+
+def _make(name: str, out: Path, duration: float = 0.0, seed: str = "") -> Path:
+    if name.startswith("lib:"):
+        role = name[4:]
+        source = _library_file(role, seed)
+        if source is not None:
+            # At most 2 s (a sting, not a tune), mono 44.1 kHz like the rest.
+            subprocess.run([ffmpeg_bin(), "-y", "-v", "error", "-i", str(source), "-t", "2",
+                            "-ac", "1", "-ar", str(SR), str(out)], check=True, timeout=120)
+            return out
+        name = LIB_FALLBACK[role]
     graph = SOUNDS[name].replace("{d}", f"{max(1.0, duration):.2f}")
     subprocess.run([ffmpeg_bin(), "-y", "-v", "error", "-f", "lavfi", "-i", graph,
                     "-ac", "1", "-ar", str(SR), str(out)], check=True, timeout=120)
@@ -90,8 +119,12 @@ def add_sound_design(video_path: Path, run_dir: Path, channel) -> Path:
         total = _duration(video_path)
         folder = run_dir / "sfx"
         folder.mkdir(exist_ok=True)
-        hit = _make(hook, folder / f"{hook}.wav")
-        move = _make(transition, folder / f"{transition}.wav")
+        seed = run_dir.name
+        hit = _make(hook, folder / f"{hook.replace(':', '_')}.wav", seed=seed)
+        move = _make(transition, folder / f"{transition.replace(':', '_')}.wav", seed=seed)
+        # The swish should end on the cut: start it its own length before the
+        # scene (at most 0.35 s, the synthesised whoosh's lead).
+        lead = min(0.35, max(0.05, _duration(move) * 0.8))
         inputs = ["-i", str(video_path), "-i", str(hit), "-i", str(move)]
         chains = ["[1:a]volume=-12dB[h]"]
         labels = ["[h]"]
@@ -101,7 +134,7 @@ def add_sound_design(video_path: Path, run_dir: Path, channel) -> Path:
         if cuts:
             chains.append(f"[2:a]asplit={len(cuts)}" + "".join(f"[m{i}]" for i in range(len(cuts))))
             for i, start in enumerate(cuts):
-                at = max(0, int((start - 0.35) * 1000))
+                at = max(0, int((start - lead) * 1000))
                 chains.append(f"[m{i}]volume={t_db}dB,adelay={at}|{at}[t{i}]")
                 labels.append(f"[t{i}]")
         if bed:

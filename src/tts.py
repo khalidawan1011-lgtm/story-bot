@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 
 import edge_tts
@@ -91,8 +92,93 @@ async def _speak(text: str, output_path: Path, voice: str, rate: str | None = No
 def generate_voice(text: str, output_path: Path, voice: str | None = None,
                    rate: str | None = None, pitch: str | None = None) -> Path:
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    _with_retries(lambda: asyncio.run(_speak(text, output_path, voice or settings.edge_voice, rate, pitch)), output_path.name)
+    voice = voice or settings.edge_voice
+    try:
+        _with_retries(lambda: asyncio.run(_speak(text, output_path, voice, rate, pitch)), output_path.name)
+    except Exception as exc:
+        if not _kokoro_allowed(voice):
+            raise
+        print(f"[tts] {output_path.name}: Edge voice failed ({str(exc)[:80]}); using the Kokoro voice instead")
+        _kokoro_speak(text, output_path, voice, rate)
     return output_path
+
+
+# Backup voice: Kokoro (Apache-2.0 weights, runs on CPU, no account). Used only
+# when Microsoft's Edge voice still refuses after every retry, so a video is
+# not lost if that service goes down. English voices only (Kokoro has no Urdu);
+# an Urdu video still fails as before. KOKORO_FALLBACK=off turns it off.
+KOKORO_FILES = ("kokoro-v1.0.int8.onnx", "voices-v1.0.bin")
+KOKORO_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
+_FEMALE = ("jenny", "aria", "ava", "emma", "michelle", "ana", "sonia", "libby", "natasha", "clara", "sara",
+           "nancy", "jane", "amber", "ashley", "cora", "elizabeth", "monica", "maisie", "hollie", "olivia")
+_kokoro_model = None
+last_engine = "edge"
+
+
+def _kokoro_allowed(voice: str) -> bool:
+    off = (os.getenv("KOKORO_FALLBACK") or "on").strip().lower() in ("off", "false", "0", "no")
+    return not off and voice.lower().startswith("en-")
+
+
+def _kokoro_voice(edge_voice: str) -> tuple[str, str]:
+    """(Kokoro voice, language) closest to an Edge voice: same accent and gender."""
+    name = edge_voice.lower()
+    female = any(f in name for f in _FEMALE)
+    if name.startswith("en-gb"):
+        return ("bf_emma" if female else "bm_george"), "en-gb"
+    return ("af_heart" if female else "am_michael"), "en-us"
+
+
+def _kokoro():
+    global _kokoro_model
+    if _kokoro_model is None:
+        import urllib.request
+
+        from kokoro_onnx import Kokoro
+
+        folder = Path(os.getenv("KOKORO_DIR") or Path.home() / ".cache" / "kokoro")
+        folder.mkdir(parents=True, exist_ok=True)
+        for name in KOKORO_FILES:
+            path = folder / name
+            if not path.exists() or path.stat().st_size == 0:
+                print(f"[tts] downloading the Kokoro voice model ({name})")
+                part = path.with_suffix(path.suffix + ".part")
+                urllib.request.urlretrieve(KOKORO_URL + name, part)
+                part.replace(path)
+        _kokoro_model = Kokoro(str(folder / KOKORO_FILES[0]), str(folder / KOKORO_FILES[1]))
+    return _kokoro_model
+
+
+def _kokoro_speak(text: str, output_path: Path, edge_voice: str, rate: str | None = None) -> float:
+    """Speak `text` into output_path (any format ffmpeg writes); returns its length in seconds."""
+    import subprocess
+    import tempfile
+    import wave
+
+    import numpy as np
+
+    from .visuals import ffmpeg_bin
+
+    global last_engine
+    voice, lang = _kokoro_voice(edge_voice)
+    speed = 1.0
+    try:  # Edge's "-12%" / "+5%" -> Kokoro speed 0.88 / 1.05
+        speed = max(0.6, min(1.5, 1 + float(str(rate or settings.edge_rate).strip().rstrip("%")) / 100))
+    except ValueError:
+        pass
+    samples, rate_hz = _kokoro().create(text, voice=voice, speed=speed, lang=lang)
+    pcm = (np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes()
+    with tempfile.TemporaryDirectory() as tmp:
+        wav = Path(tmp) / "kokoro.wav"
+        with wave.open(str(wav), "wb") as out:
+            out.setnchannels(1)
+            out.setsampwidth(2)
+            out.setframerate(rate_hz)
+            out.writeframes(pcm)
+        subprocess.run([ffmpeg_bin(), "-y", "-v", "error", "-i", str(wav), "-ar", "24000", str(output_path)],
+                       check=True, timeout=300)
+    last_engine = "kokoro"
+    return len(samples) / rate_hz
 
 
 # One spoken word with its start time and duration, both in SECONDS relative to
@@ -156,7 +242,20 @@ def generate_voice_with_marks(
         )
     except Exception:
         # Never let caption timing break audio generation — fall back to a plain save.
+        global last_engine
+        last_engine = "edge"
         generate_voice(text, output_path, voice, rate, pitch)
+        if last_engine == "kokoro":
+            # Kokoro gives no word times: spread the words over the clip so the
+            # karaoke captions still follow the voice.
+            from .visuals import ffprobe_bin
+            import subprocess
+
+            probe = subprocess.run([ffprobe_bin(), "-v", "error", "-show_entries", "format=duration",
+                                    "-of", "default=nw=1:nk=1", str(output_path)],
+                                   capture_output=True, text=True, timeout=60)
+            length = float(probe.stdout.strip() or 0)
+            return output_path, _split_boundary_into_words(text, 0.0, length) if length else []
         return output_path, []
     if not output_path.exists() or output_path.stat().st_size == 0:
         generate_voice(text, output_path, voice, rate, pitch)

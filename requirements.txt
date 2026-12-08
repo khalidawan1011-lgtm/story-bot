@@ -25,3 +25,5 @@ google-auth-httplib2
 #   pyinstaller
 #
 # System dependency (not pip): ffmpeg + ffprobe on PATH, or set FFMPEG_BIN/FFPROBE_BIN.
+# Backup voice when the Edge voice is down (src/tts.py); CPU, Apache-2.0 model
+kokoro-onnx>=0.4.7

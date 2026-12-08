@@ -1,0 +1,30 @@
+{
+ "video_id": "0OQwAlNMaSo",
+ "live_title": "The Day Rome Was Captured Without a Single Drop of Blood | Atlas History",
+ "source_title": "Sack of Rome (410)",
+ "source_url": "https://en.wikipedia.org/wiki/Sack_of_Rome_(410)",
+ "source_text": "The sack of Rome on 24 August 410 AD was undertaken by the Visigoths led by their king, Alaric. The Visigoths plundered the city for three days. It was the first time in almost 800 years that Rome had fallen to a foreign enemy, and the sack was a major shock to contemporaries.",
+ "lines": [
+  "How did Rome fall without a single drop of blood?",
+  "On August twenty fourth, four ten AD, Visigoths captured Rome.",
+  "Alaric led his people after years of brutal conflict.",
+  "The Huns had originally pushed Germanic tribes into Roman lands.",
+  "In three seventy eight, Fritigern defeated emperor Valens at Adrianople.",
+  "Theodosius signed a treaty in three eighty two making Goths foederati.",
+  "Alaric was later declared king and invaded Eastern Roman territory.",
+  "When Theodosius died in three ninety five, Alaric rebelled.",
+  "Alaric rampaged through Greece and Epirus before getting terms.",
+  "Stilicho fought Alaric at Pollentia and Verona in four hundred two.",
+  "Honorius moved the Western Roman capital to Ravenna.",
+  "This first fall in eight hundred years shocked the entire ancient world."
+ ],
+ "expect": {
+  "title_ok": false,
+  "claims": [
+   "drop of blood"
+  ],
+  "must_name": [
+   "Rome"
+  ]
+ }
+}

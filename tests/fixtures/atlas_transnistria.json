@@ -1,0 +1,29 @@
+{
+ "video_id": "1PbSs4h-Uts",
+ "live_title": "The Frozen Breakaway | Atlas History",
+ "source_title": "Transnistria War",
+ "source_url": "https://en.wikipedia.org/wiki/Transnistria_War",
+ "source_text": "The Transnistria War was an armed conflict that broke out on 2 November 1990 in Dubăsari between pro-Transnistrian forces and Moldovan police. Fighting intensified on 1 March 1992. A ceasefire was declared on 21 July 1992, which has held. Transnistria is a breakaway state between the Dniester river and the border with Ukraine, internationally recognised as part of Moldova.",
+ "lines": [
+  "How did a tiny breakaway strip spark a war?",
+  "On 2 November 1990, armed conflict broke out in Dubăsari.",
+  "On 31 August 1989, the Supreme Soviet enacted two laws.",
+  "On 27 April 1990, the Supreme Soviet adopted the tricolour flag.",
+  "On 2 September 1990, the Pridnestrovian Moldavian Soviet Socialist Republic was proclaimed.",
+  "On 22 December 1990 president Gorbachev signed a decree declaring it void.",
+  "Fighting intensified on 1 March 1992 across the region.",
+  "On 27 August 1991, the Moldovan parliament adopted the Declaration of Independence.",
+  "On 29 August 1991, Igor Smirnov and three deputies arrived in Kyiv.",
+  "The women's strike committee blocked the railway line between Bender and Tiraspol.",
+  "In late 1991, policemen in Tiraspol and Rîbnița swore allegiance to the PMR.",
+  "A ceasefire was declared on 21 July 1992, which has held.",
+  "The Moldovan defeat directly led to the implementation of Moldovan neutrality."
+ ],
+ "expect": {
+  "title_ok": false,
+  "must_name": [
+   "Transnistria"
+  ],
+  "timeline_jumps_min": 2
+ }
+}

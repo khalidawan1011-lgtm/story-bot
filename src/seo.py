@@ -145,13 +145,27 @@ def _story_body(lesson: Lesson, skip_intro: bool = False) -> str:
     return "\n\n".join(part for part in parts if part)
 
 
+_GENERIC_LABEL = re.compile(r"^\s*(part|scene|chapter|step|beat)\s*\d+\s*$", re.I)
+
+
+def _real_labels(labels: list[str]) -> list[str]:
+    """Scene labels worth listing: "Part 1".."Part 15" say nothing (Atlas Novera
+    brief, 2026-12-09), so they are dropped."""
+    return [label for label in labels if label and not _GENERIC_LABEL.match(str(label))]
+
+
+def _label_block(labels: list[str], limit: int) -> str:
+    real = _real_labels(labels)
+    return ("In this video:\n" + "\n".join(f"- {label}" for label in real[:limit])) if real else ""
+
+
 def _keyword_line(keywords: list[str]) -> str:
     picked = [keyword for keyword in keywords if keyword][:10]
     return f"Topics covered: {', '.join(picked)}." if picked else ""
 
 
 def _hashtags(genre: str, keywords: list[str], content_type: str) -> str:
-    tags = [f"#{genre}"]
+    tags = [f"#{re.sub(r'[^a-z0-9]', '', genre.lower())}"]
     for keyword in keywords[:6]:
         squashed = re.sub(r"[^a-z0-9]", "", keyword.lower())
         if 3 <= len(squashed) <= 24 and f"#{squashed}" not in tags:
@@ -386,7 +400,7 @@ def _long_metadata(lesson: Lesson, channel=None) -> dict[str, object]:
         lesson.intro or f"Enjoy this complete {genre} video: {clean_title}.",
         (STORY_MARKER, _story_body(lesson, skip_intro=True)),
         ("Chapters:\n" + "\n".join(chapters)) if chapters else "",
-        "In this video:\n" + "\n".join(f"- {label}" for label in labels[:20]),
+        _label_block(labels, 20),
         _keyword_line(core[:5] + keywords[:5]),
         f"Subscribe for a full-length {genre} video every week.",
         _hashtags(genre, core[:3] + keywords[:3], "long"),
@@ -415,7 +429,7 @@ def _news_metadata(lesson: Lesson, channel, content_type: str) -> dict[str, obje
     description = _assemble_description([
         lesson.intro or f"What is happening with {subject}, and why it matters.",
         (STORY_MARKER, _story_body(lesson, skip_intro=True)),
-        "In this video:\n" + "\n".join(f"- {label}" for label in labels[:20]),
+        _label_block(labels, 20),
         _keyword_line(core[:4] + keywords[:6]),
         "This is an explainer based on publicly reported headlines. Details can "
         "change as a story develops — always check current sources before "
@@ -464,6 +478,8 @@ def _genre_metadata(lesson: Lesson, channel) -> dict[str, object]:
     genre = channel.genre
     if genre == "trending":
         return _news_metadata(lesson, channel, "short")
+    if str(getattr(channel, "visuals", "") or "") == "map":
+        return _map_metadata(lesson, channel)
     labels = [scene.label for scene in lesson.scenes]
     keywords = _keyword_phrases(lesson)
     core = _with_urdu(channel, list(getattr(channel, "keywords", ()) or ()) or _GENRE_KEYWORDS.get(genre, [genre]))
@@ -475,7 +491,7 @@ def _genre_metadata(lesson: Lesson, channel) -> dict[str, object]:
         lesson.intro or f"A {genre} story: {hook}.",
         # The full story text: this is what YouTube search actually reads.
         (STORY_MARKER, _story_body(lesson, skip_intro=True)),
-        "In this video:\n" + "\n".join(f"- {label}" for label in labels[:15]),
+        _label_block(labels, 15),
         _keyword_line(core[:5] + keywords[:5]),
         "Subscribe for a new " + genre + " story every day, and tell us in the "
         "comments which part hit hardest.",
@@ -487,5 +503,94 @@ def _genre_metadata(lesson: Lesson, channel) -> dict[str, object]:
         *keywords,
         f"{genre} shorts", f"{genre} story shorts", "shorts", "short story",
         *[f"{keyword} story" for keyword in keywords[:4]],
+    ])
+    return {"title": title, "description": description, "tags": tags}
+
+
+# Words a channel keyword may use without the video mentioning them: a map
+# channel is always history, geography and maps. Every other word of a keyword
+# must be in the video, so "world war battle maps" stays off a Guano Short.
+_MAP_GENERIC_WORDS = {
+    "history", "historical", "explained", "geography", "geographic", "map", "maps", "animated",
+    "animation", "satellite", "world", "shorts", "short", "story", "stories", "facts", "fact",
+    "how", "why", "the", "of", "and", "a", "like", "this", "look", "visualized", "timelapse",
+}
+
+
+def _relevant_keywords(core: list[str], text: str) -> list[str]:
+    """Channel keywords this video actually supports."""
+    from .title_check import _stem, _words
+
+    said = {_stem(w) for w in _words(text)}
+    kept = []
+    for keyword in core:
+        specific = [w for w in _words(keyword) if w not in _MAP_GENERIC_WORDS]
+        if all(_stem(w) in said for w in specific):
+            kept.append(keyword)
+    return kept
+
+
+def _source_name(channel, topic_key: str) -> str:
+    """The Wikipedia article's name the script was written from ("" if none)."""
+    try:
+        from urllib.parse import unquote
+
+        from .verified_facts import source_url
+
+        url = source_url(channel, topic_key)
+        name = unquote(url.rsplit("/", 1)[-1]).replace("_", " ") if url else ""
+        return re.sub(r"\s*\((\d+)\)", r" \1", name).split(" (")[0].strip()
+    except Exception:
+        return ""
+
+
+def _map_metadata(lesson: Lesson, channel) -> dict[str, object]:
+    """Atlas Novera-style map Shorts (Atlas Novera growth brief, 2026-12-09):
+    entity-led title, a short description that says what the video answers,
+    names-based tags and no repeated template blocks. Sources and asset credits
+    are added by pipeline.py after this."""
+    from .title_check import entities
+
+    hook = _clean_publish_title(lesson.title)
+    lines = [" ".join(str(scene.line or "").split()) for scene in lesson.scenes if str(scene.line or "").strip()]
+    text = " ".join([hook, *lines])
+    names = entities(" ".join(lines), limit=8)
+    article = _source_name(channel, lesson.topic_key)
+    if article and article.lower() not in {n.lower() for n in names}:
+        names.insert(0, article)  # "Transnistria War": the narration may never say it
+    core = list(getattr(channel, "keywords", ()) or ()) or _GENRE_KEYWORDS.get(_genre_of(channel), [])
+    relevant = _relevant_keywords(core, text)
+    title = _seo_title(hook, str(getattr(channel, "seo_suffix", "") or ""), [],
+                       int(getattr(channel, "title_limit", 0) or 0))
+
+    # Opening question + the next lines up to ~280 characters: what the video
+    # answers, without pasting the whole narration.
+    summary: list[str] = []
+    for line in lines:
+        if summary and sum(len(x) + 1 for x in summary) + len(line) > 280:
+            break
+        summary.append(line)
+    ending = lines[-1] if len(lines) > len(summary) else ""
+    name_tags = []
+    for name in names[:3]:
+        squashed = re.sub(r"[^a-z0-9]", "", name.lower())
+        if 3 <= len(squashed) <= 24:
+            name_tags.append(f"#{squashed}")
+    hashtags = " ".join(dict.fromkeys([*name_tags, "#history", "#geography", "#maps", "#shorts"]))
+    description = _assemble_description([
+        " ".join(summary),
+        ending,
+        ("Places and people in this story: " + ", ".join(names[:6]) + ".") if names else "",
+        "New map stories about borders, territories and empires every week. "
+        "Which place should we map next? Tell us in the comments.",
+        hashtags,
+    ])
+    tags = _pack_tags([
+        hook.lower(),
+        *[name.lower() for name in names],
+        *[f"{name.lower()} history" for name in names[:3]],
+        *relevant,
+        "history shorts", "geography shorts", "map animation", "historical geography",
+        "history explained",
     ])
     return {"title": title, "description": description, "tags": tags}

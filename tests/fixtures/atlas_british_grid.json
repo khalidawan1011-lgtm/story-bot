@@ -1,0 +1,29 @@
+{
+ "video_id": "8F2Rd6Ru8b8",
+ "live_title": "Secret grid: How every British mile is mapped",
+ "source_title": "Ordnance Survey National Grid",
+ "source_url": "https://en.wikipedia.org/wiki/Ordnance_Survey_National_Grid",
+ "source_text": "The Ordnance Survey National Grid reference system is a system of geographic grid references used in Great Britain. The grid is based on the OSGB36 datum and the Airy 1830 ellipsoid, on a transverse Mercator projection. Grid references are given as eastings and northings from a false origin, with letters for each 100 km square.",
+ "lines": [
+  "Discover the secret grid mapping every British mile.",
+  "The British National Grid measures locations from a false origin.",
+  "Square letters divide Great Britain into large areas.",
+  "Each 100 kilometre square uses a unique letter code.",
+  "Eastings and northings measure distances in metres numerically.",
+  "Ben Nevis summit uses grid reference NN 166 712.",
+  "The Shetland Islands use thirteen digits for precise locations.",
+  "The grid is based on the 1936 Ordnance Survey datum.",
+  "It uses the Airy ellipsoid introduced in 1830.",
+  "A transverse Mercator projection maps the surface correctly.",
+  "A scale factor of 2499/2500 minimizes overall error.",
+  "The Helmert transformation converts coordinates between different datums.",
+  "OSTN15 achieves sub-metre accuracy across Great Britain.",
+  "This secret grid system governs every British mile."
+ ],
+ "expect": {
+  "title_ok": false,
+  "claims": [
+   "secret"
+  ]
+ }
+}

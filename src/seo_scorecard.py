@@ -54,6 +54,7 @@ _GENERIC = {
     "video", "videos", "documentary", "science", "psychology", "animals", "animal", "kids", "learning",
     "design", "designed", "things", "future", "technology", "mystery", "mysteries", "unsolved", "true",
     "real", "life", "explain", "educational", "education", "channel", "youtube", "viral", "trending",
+    "news", "latest", "update", "today", "breaking",
 }
 _CREDIT_START = re.compile(r"^\s*(credits?:|source:|music:|- (borders|icons|satellite|music|footage|images?)\b)", re.I)
 _FOOTER = re.compile(r"\b(comments?|subscribe|publicly reported|disclaimer|for educational purposes)\b", re.I)

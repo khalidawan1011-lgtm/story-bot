@@ -1,0 +1,228 @@
+{
+  "why_engineers_put_rubber_tires_on_subway_trains": {
+    "title": "Why Engineers Put Rubber Tires on Subway Trains",
+    "category": "Everyday Design Explained",
+    "intro": "In 1956, Paris jammed rubber car tires onto heavy metal subway trains.",
+    "outro": "Rubber wheels let Paris metros grip rails and climb steeper hills than ever before.",
+    "scenes": [
+      {
+        "label": "Screeching Metal Rails",
+        "line": "In 1956, Paris jammed rubber car tires onto heavy metal subway trains.",
+        "speech": "",
+        "image": "assets/generated/why_engineers_put_rubber_tires_on_subway_trains_01.jpg",
+        "image_prompt": "A vintage subway train sitting on tracks inside a dark Parisian underground tunnel., bright 3D cartoon, soft studio lighting, simple rounded shapes, warm colours"
+      },
+      {
+        "label": "The Noise Problem",
+        "line": "Commuters complained that underground train rides sounded like scratching chalkboards.",
+        "speech": "",
+        "image": "assets/generated/why_engineers_put_rubber_tires_on_subway_trains_02.jpg",
+        "image_prompt": "Frustrated passengers covering their ears inside a crowded and loud subway carriage., bright 3D cartoon, soft studio lighting, simple rounded shapes, warm colours"
+      },
+      {
+        "label": "Metal Slip Danger",
+        "line": "Steel wheels kept slipping on steep tracks when engineers tried to speed up schedules.",
+        "speech": "",
+        "image": "assets/generated/why_engineers_put_rubber_tires_on_subway_trains_03.jpg",
+        "image_prompt": "A close-up of shiny steel train wheels spinning rapidly against a smooth metal rail., bright 3D cartoon, soft studio lighting, simple rounded shapes, warm colours"
+      },
+      {
+        "label": "A Bold Swap",
+        "line": "Transit mechanics bolted pneumatic rubber tires directly onto the outside of standard train bogies.",
+        "speech": "",
+        "image": "assets/generated/why_engineers_put_rubber_tires_on_subway_trains_04.jpg",
+        "image_prompt": "Mechanics in a workshop fitting a large black rubber tire onto a train wheel assembly., bright 3D cartoon, soft studio lighting, simple rounded shapes, warm colours"
+      },
+      {
+        "label": "Double Track Design",
+        "line": "Workers laid extra horizontal guide bars alongside the regular tracks to keep the rubber on path.",
+        "speech": "",
+        "image": "assets/generated/why_engineers_put_rubber_tires_on_subway_trains_05.jpg",
+        "image_prompt": "Workers installing specialized horizontal guide rails along the sides of a subway track bed., bright 3D cartoon, soft studio lighting, simple rounded shapes, warm colours"
+      },
+      {
+        "label": "Instant Silence",
+        "line": "The screeching stopped almost entirely as the soft rubber absorbed the deafening vibrations.",
+        "speech": "",
+        "image": "assets/generated/why_engineers_put_rubber_tires_on_subway_trains_06.jpg",
+        "image_prompt": "Passengers riding a quiet subway train and smiling without covering their ears., bright 3D cartoon, soft studio lighting, simple rounded shapes, warm colours"
+      },
+      {
+        "label": "Faster Acceleration",
+        "line": "Grip replaced friction loss, letting the trains accelerate and brake twice as fast.",
+        "speech": "",
+        "image": "assets/generated/why_engineers_put_rubber_tires_on_subway_trains_07.jpg",
+        "image_prompt": "A subway train accelerating quickly past a dimly lit station platform., bright 3D cartoon, soft studio lighting, simple rounded shapes, warm colours"
+      },
+      {
+        "label": "Steep Hills Conquered",
+        "line": "The high traction allowed Paris to route subway lines up much steeper underground slopes.",
+        "speech": "",
+        "image": "assets/generated/why_engineers_put_rubber_tires_on_subway_trains_08.jpg",
+        "image_prompt": "A metro train climbing a noticeable upward incline inside a brightly lit tunnel., bright 3D cartoon, soft studio lighting, simple rounded shapes, warm colours"
+      },
+      {
+        "label": "Hidden Safety Backup",
+        "line": "Inside every rubber tire sat a steel backup wheel just in case a blowout happened.",
+        "speech": "",
+        "image": "assets/generated/why_engineers_put_rubber_tires_on_subway_trains_09.jpg",
+        "image_prompt": "A cutaway technical view showing a steel wheel resting just millimeters inside a rubber tire., bright 3D cartoon, soft studio lighting, simple rounded shapes, warm colours"
+      },
+      {
+        "label": "Modern Metro Standard",
+        "line": "Rubber-tired bogies transformed crowded city transit lines across the entire globe.",
+        "speech": "",
+        "image": "assets/generated/why_engineers_put_rubber_tires_on_subway_trains_10.jpg",
+        "image_prompt": "A modern rubber-tired metro train arriving at a clean underground station platform., bright 3D cartoon, soft studio lighting, simple rounded shapes, warm colours"
+      }
+    ]
+  },
+  "long_how_race_cars_tie_wheels_with_synthetic_rope": {
+    "title": "How Race Cars Tie Wheels With Synthetic Rope",
+    "category": "Everyday Design Explained",
+    "intro": "At two hundred miles an hour, the only thing keeping a loose Formula One wheel from flying into the grandstands is a piece of high-tech synthetic rope.",
+    "outro": "Through brilliant engineering and cutting-edge material science, a simple braided tether turns a deadly projectile into a managed safety system on every modern race track.",
+    "scenes": [
+      {
+        "label": "Deadly Projectile",
+        "line": "At two hundred miles an hour, a violent crash instantly threatens to launch a heavy Formula One wheel into crowded grandstands. Preventing this catastrophic disaster comes down to a deceptively simple piece of high-tech synthetic rope anchoring the wheel.",
+        "speech": "",
+        "image": "assets/generated/how_race_cars_tie_wheels_with_synthetic_rope_01.jpg",
+        "image_prompt": "A formula one race car speeding down a straight track with motion blur., bright 3D cartoon, soft studio lighting, simple rounded shapes, warm colours"
+      },
+      {
+        "label": "The Burning Question",
+        "line": "How can a slender bundle of woven fiber survive the violent impact forces of a multi-ton crash? Instead of snapping instantly under sudden extreme loads, this specialized synthetic strap endures immense tension while retaining its structural grip on the chassis.",
+        "speech": "",
+        "image": "assets/generated/how_race_cars_tie_wheels_with_synthetic_rope_02.jpg",
+        "image_prompt": "Close up of a mechanic inspecting a high performance racing wheel assembly., bright 3D cartoon, soft studio lighting, simple rounded shapes, warm colours"
+      },
+      {
+        "label": "Historic Danger",
+        "line": "Tragic motorsport history holds terrifying records of loose, detached tires vaulting over protective barriers and cartwheeling across tracks. These high-speed projectiles injured spectators and drivers alike, forcing racing authorities to mandate strict, modern safety regulations requiring a dependable wheel restraint.",
+        "speech": "",
+        "image": "assets/generated/how_race_cars_tie_wheels_with_synthetic_rope_03.jpg",
+        "image_prompt": "Vintage black and white photograph of an early racing car on a dirt track., bright 3D cartoon, soft studio lighting, simple rounded shapes, warm colours"
+      },
+      {
+        "label": "Massive Kinetic Energy",
+        "line": "When a spinning tire snaps free at maximum velocity, it carries enormous kinetic energy across the circuit. Deprived of steering control, this heavy automotive assembly transforms into an unpredictable and lethal airborne projectile capable of flattening barriers and crushing fences.",
+        "speech": "",
+        "image": "assets/generated/how_race_cars_tie_wheels_with_synthetic_rope_04.jpg",
+        "image_prompt": "A modern racing wheel spinning rapidly with sparks flying against a barrier., bright 3D cartoon, soft studio lighting, simple rounded shapes, warm colours"
+      },
+      {
+        "label": "Engineers Intervene",
+        "line": "Formula One governing bodies realized that standard metal brackets and rigid bolts sheared cleanly in half during severe high-speed collisions. The inability of brittle metal parts to absorb sudden shock loads compelled motorsport engineers to completely rethink wheel retention designs.",
+        "speech": "",
+        "image": "assets/generated/how_race_cars_tie_wheels_with_synthetic_rope_05.jpg",
+        "image_prompt": "Automotive engineers gathered around a drafting table looking at complex blueprints., bright 3D cartoon, soft studio lighting, simple rounded shapes, warm colours"
+      },
+      {
+        "label": "The Tether Concept",
+        "line": "The radical answer was neither a rigid steel rod nor an unyielding metal brace, but a tough, flexible tether. This specialized cord links the wheel assembly directly to the car's central structural chassis, allowing controlled movement without separating entirely during impacts.",
+        "speech": "",
+        "image": "assets/generated/how_race_cars_tie_wheels_with_synthetic_rope_06.jpg",
+        "image_prompt": "A technical diagram showing connection points between a wheel hub and car chassis., bright 3D cartoon, soft studio lighting, simple rounded shapes, warm colours"
+      },
+      {
+        "label": "Zylon Material",
+        "line": "Engineers chose a revolutionary material known as Zylon, a synthetic polymer fiber boasting an astonishing strength-to-weight ratio. Outperforming standard steel cables in extreme tension, this lightweight rope provides incredible containment capacity without penalizing the car with heavy metal components.",
+        "speech": "",
+        "image": "assets/generated/how_race_cars_tie_wheels_with_synthetic_rope_07.jpg",
+        "image_prompt": "Macro shot of tightly woven golden synthetic fibers under bright studio lighting., bright 3D cartoon, soft studio lighting, simple rounded shapes, warm colours"
+      },
+      {
+        "label": "Molecular Structure",
+        "line": "The material's secret lies in Zylon's rigid-rod molecular chains, which align with microscopic precision during manufacturing. This dense internal orientation locks the synthetic structure together, allowing the strap to resist sudden tearing and catastrophic yield under intense mechanical impact stress.",
+        "speech": "",
+        "image": "assets/generated/how_race_cars_tie_wheels_with_synthetic_rope_08.jpg",
+        "image_prompt": "Abstract digital rendering of molecular chains bonded tightly together., bright 3D cartoon, soft studio lighting, simple rounded shapes, warm colours"
+      },
+      {
+        "label": "Handling Heat",
+        "line": "Formula One carbon brakes unleash extreme thermal energy exceeding one thousand degrees Celsius inside the wheel hub. Operating right next to glowing brake discs, the synthetic tether must survive relentless heat cycles without melting, charring, or losing its critical structural integrity.",
+        "speech": "",
+        "image": "assets/generated/how_race_cars_tie_wheels_with_synthetic_rope_09.jpg",
+        "image_prompt": "A distinct visual scene about How Race Cars Tie Wheels With Synthetic Rope, part 9, bright 3D cartoon, soft studio lighting, simple rounded shapes, warm colours"
+      },
+      {
+        "label": "Braiding Technique",
+        "line": "Specialized manufacturers weave thousands of individual Zylon filaments together into a tightly braided strap. This multi-strand geometry ensures that a single nick or surface abrasion from crash debris will not propagate, preventing total catastrophic failure under violent tension during a wreck.",
+        "speech": "",
+        "image": "assets/generated/how_race_cars_tie_wheels_with_synthetic_rope_10.jpg",
+        "image_prompt": "Industrial textile machine weaving heavy duty golden fibers together., bright 3D cartoon, soft studio lighting, simple rounded shapes, warm colours"
+      },
+      {
+        "label": "Internal Routing",
+        "line": "Race mechanics carefully thread this flexible synthetic rope straight through the hollow channels of carbon suspension wishbones. Routing the tether internally protects the braided fibers from sharp track debris while preserving smooth aerodynamic airflow around the car's exposed wheel assembly.",
+        "speech": "",
+        "image": "assets/generated/how_race_cars_tie_wheels_with_synthetic_rope_11.jpg",
+        "image_prompt": "A mechanic installing suspension arms on a racing car chassis in a garage., bright 3D cartoon, soft studio lighting, simple rounded shapes, warm colours"
+      },
+      {
+        "label": "Secure Anchorage",
+        "line": "Both ends of the tether fasten securely with heavy-duty titanium brackets. Technicians bolt one terminal directly into the rigid carbon fiber survival cell, while anchoring the opposite end firmly into the internal wheel upright assembly inside the spinning hub.",
+        "speech": "",
+        "image": "assets/generated/how_race_cars_tie_wheels_with_synthetic_rope_12.jpg",
+        "image_prompt": "A technician tightening a titanium bolt with a torque wrench., bright 3D cartoon, soft studio lighting, simple rounded shapes, warm colours"
+      },
+      {
+        "label": "The Crash Test",
+        "line": "During a violent side-on impact with a concrete wall, the suspension wishbones shatter instantly, ripping the wheel away from its mounting points. As the detached tire flails outward, the synthetic tether snaps taut, experiencing maximum dynamic tension within milliseconds.",
+        "speech": "",
+        "image": "assets/generated/how_race_cars_tie_wheels_with_synthetic_rope_13.jpg",
+        "image_prompt": "High speed crash test impact showing carbon fiber pieces shattering., bright 3D cartoon, soft studio lighting, simple rounded shapes, warm colours"
+      },
+      {
+        "label": "Absorbing Shock",
+        "line": "Instead of snapping under peak dynamic loading, the braided Zylon rope elongates slightly. This controlled deformation absorbs massive amounts of shock energy, decelerating the flying tire smoothly and keeping the heavy wheel assembly safely connected to the sliding race chassis.",
+        "speech": "",
+        "image": "assets/generated/how_race_cars_tie_wheels_with_synthetic_rope_14.jpg",
+        "image_prompt": "A high-speed camera capture of a heavy cable stretching under sudden extreme load., bright 3D cartoon, soft studio lighting, simple rounded shapes, warm colours"
+      },
+      {
+        "label": "Keeping Cars Grounded",
+        "line": "By tethering the bouncing wheel tightly to the disintegrating chassis, this retention system prevents runaway tires from vaulting over steel catch fences. It neutralizes a lethal ballistic threat, keeping flying components securely contained within the track boundaries away from grandstands.",
+        "speech": "",
+        "image": "assets/generated/how_race_cars_tie_wheels_with_synthetic_rope_15.jpg",
+        "image_prompt": "A damaged race car sliding along a runoff area with wheels attached by tethers., bright 3D cartoon, soft studio lighting, simple rounded shapes, warm colours"
+      },
+      {
+        "label": "Multiple Tethers",
+        "line": "Modern racing regulations mandate multiple independent tethers for every single wheel assembly. This strict multi-tether layout guarantees total mechanical redundancy, ensuring that if one strap suffers an unexpected shear or structural cut, backup ropes still prevent a loose runaway wheel.",
+        "speech": "",
+        "image": "assets/generated/how_race_cars_tie_wheels_with_synthetic_rope_16.jpg",
+        "image_prompt": "Detailed view of dual safety tethers mounted inside a modern racing suspension., bright 3D cartoon, soft studio lighting, simple rounded shapes, warm colours"
+      },
+      {
+        "label": "Rigorous Standards",
+        "line": "Every manufacturing batch of Zylon tether undergoes brutal, destructive laboratory testing before arriving at the circuit. Engineers lock samples into massive hydraulic rigs, pulling the braided fibers until they violently snap to rigorously verify that tensile strength meets governing safety standards.",
+        "speech": "",
+        "image": "assets/generated/how_race_cars_tie_wheels_with_synthetic_rope_17.jpg",
+        "image_prompt": "A hydraulic testing machine pulling a heavy industrial strap until it breaks., bright 3D cartoon, soft studio lighting, simple rounded shapes, warm colours"
+      },
+      {
+        "label": "Beyond Racing",
+        "line": "The proven track record of synthetic wheel tethers in Formula One is now inspiring wider transport sectors. Heavy-duty vehicle and aerospace manufacturers increasingly study these lightweight braided polymers to develop high-strength containment cables capable of arresting catastrophic mechanical failures safely.",
+        "speech": "",
+        "image": "assets/generated/how_race_cars_tie_wheels_with_synthetic_rope_18.jpg",
+        "image_prompt": "An aerospace facility showing advanced composite materials being tested., bright 3D cartoon, soft studio lighting, simple rounded shapes, warm colours"
+      },
+      {
+        "label": "Silent Guardian",
+        "line": "Fans watching a high-speed Grand Prix rarely notice these golden braided cords buried inside aerodynamic suspension arms. Yet behind the scenes, this discreet polymer tether stands as one of the most vital, life-saving innovations in modern automotive safety engineering history.",
+        "speech": "",
+        "image": "assets/generated/how_race_cars_tie_wheels_with_synthetic_rope_19.jpg",
+        "image_prompt": "Grandstand filled with cheering spectators watching cars race past in a blur., bright 3D cartoon, soft studio lighting, simple rounded shapes, warm colours"
+      },
+      {
+        "label": "The Final Verdict",
+        "line": "Through clever structural design and advanced material science, this remarkable braided tether transforms what could be a deadly airborne projectile into a completely controlled safety event. It ensures high-speed racing remains thrilling for drivers and fans across modern racing circuits.",
+        "speech": "",
+        "image": "assets/generated/how_race_cars_tie_wheels_with_synthetic_rope_20.jpg",
+        "image_prompt": "A formula one race car crossing the finish line under bright stadium lights., bright 3D cartoon, soft studio lighting, simple rounded shapes, warm colours"
+      }
+    ]
+  }
+}

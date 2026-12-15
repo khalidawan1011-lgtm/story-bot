@@ -9,6 +9,8 @@ import { Character, type Expr, type Pose, type Who } from "./Character";
 import { Boards, Classroom, DeskClose, Factory, FloorShot, Street } from "./Sets";
 import { Kitchen, Lab, PEDESTAL_TOP, Studio, TABLE_TOP, Tabletop, Workshop } from "./GenericSets";
 import { LabelSign, ObjectProp } from "./Props";
+import { mouthAt, type MouthCue } from "../lipsync";
+import { Diagram, type DiagramSpec } from "./Diagram";
 
 // A "why is it made like this" video in 3D: one set per beat, our own cast of
 // three (kid, teacher, boss) talking in it, an optional hero object, and
@@ -23,9 +25,12 @@ export type PropSpec = { name: string; label?: string };
 export type SceneSpec = {
   set: SetName; start: number; end: number; text: string; chars: CharSpec[]; words: [number, number, string][];
   prop?: PropSpec | null; shot?: "wide" | "close";
+  // An animated explainer diagram instead of the 3D shot (Diagram.tsx).
+  diagram?: DiagramSpec | null;
 };
 export type Why3DProps = {
   fps: number; total: number; audio: string; scenes: SceneSpec[]; note?: string; captions?: boolean;
+  mouth?: MouthCue[];
 };
 
 type Vec = [number, number, number];
@@ -153,7 +158,8 @@ const SETS: Record<SetName, React.FC<{ t: number }>> = {
   kitchen: Kitchen, workshop: Workshop, lab: Lab, studio: Studio, table: Tabletop,
 };
 
-const SceneView: React.FC<{ scene: SceneSpec; index: number; prev?: SceneSpec }> = ({ scene, index, prev }) => {
+const SceneView: React.FC<{ scene: SceneSpec; index: number; prev?: SceneSpec; mouth?: MouthCue[] }> = (
+  { scene, index, prev, mouth }) => {
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
   const wide = width > height;
@@ -162,6 +168,11 @@ const SceneView: React.FC<{ scene: SceneSpec; index: number; prev?: SceneSpec }>
   const lay = layoutFor(scene, index, wide);
   const abs = scene.start + t;
   const speaking = scene.words.some(([a, b]) => abs >= a && abs <= b + 0.06);
+  const lipsync = !!(mouth && mouth.length);
+  if (scene.diagram && scene.diagram.kind) {
+    return <Diagram spec={scene.diagram} length={length} />;
+  }
+  const shape = lipsync ? mouthAt(mouth, abs) : null;
   const sample = SAMPLE_SETS.has(scene.set) || (scene.chars ?? []).some((c) => typeof c.x === "number");
   // Someone already on screen stays; anyone new walks in, one after another.
   const sameSet = sample || (prev && prev.set === scene.set);
@@ -195,7 +206,7 @@ const SceneView: React.FC<{ scene: SceneSpec; index: number; prev?: SceneSpec }>
             <Character key={c.who} who={c.who} x={c.x} z={c.z} rotY={sample ? 0 : c.x > 0.3 ? -0.18 : c.x < -0.3 ? 0.18 : 0}
               expr={c.spec.expr} pose={c.spec.pose} talking={c.spec.talking} speaking={c.spec.talking && speaking}
               t={t} phase={k * 1.7 + index} walkIn={isNew ? (sample ? 0.55 : 0.9) : 0} delay={delay}
-              enterDist={sample ? 1.4 : wide ? 3.4 : 2.3} />
+              enterDist={sample ? 1.4 : wide ? 3.4 : 2.3} lipsync={lipsync} mouthShape={shape} />
           );
         })}
       </ThreeCanvas>
@@ -243,7 +254,7 @@ const Note: React.FC<{ text: string }> = ({ text }) => {
   );
 };
 
-export const Why3D: React.FC<Why3DProps> = ({ scenes, audio, fps, note, captions = true }) => {
+export const Why3D: React.FC<Why3DProps> = ({ scenes, audio, fps, note, captions = true, mouth }) => {
   const { durationInFrames } = useVideoConfig();
   return (
     <AbsoluteFill style={{ background: "#000" }}>
@@ -252,7 +263,7 @@ export const Why3D: React.FC<Why3DProps> = ({ scenes, audio, fps, note, captions
         const to = i === scenes.length - 1 ? durationInFrames : Math.round(scenes[i + 1].start * fps);
         return (
           <Sequence key={i} from={from} durationInFrames={Math.max(1, to - from)}>
-            <SceneView scene={i === 0 ? { ...s, start: 0 } : s} index={i} prev={scenes[i - 1]} />
+            <SceneView scene={i === 0 ? { ...s, start: 0 } : s} index={i} prev={scenes[i - 1]} mouth={mouth} />
           </Sequence>
         );
       })}

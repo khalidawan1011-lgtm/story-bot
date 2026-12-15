@@ -148,7 +148,41 @@ def clean_scene(raw, text: str, index: int, title: str = "") -> dict:
         chars = [{"who": CAST[index % 3], "expr": "happy", "pose": "stand", "talking": True}]
     shot = str(raw.get("shot") or "wide").lower().strip()
     return {"set": the_set, "chars": chars, "prop": prop,
-            "shot": shot if shot in SHOTS and len(chars) == 1 and not prop else "wide"}
+            "shot": shot if shot in SHOTS and len(chars) == 1 and not prop else "wide",
+            "diagram": clean_diagram(raw.get("diagram"))}
+
+
+DIAGRAMS = ("gears", "forces", "steps", "compare", "layers", "flow")
+
+
+def clean_diagram(raw) -> dict | None:
+    """An explainer diagram (remotion/src/why3d/Diagram.tsx), or None."""
+    if not isinstance(raw, dict):
+        return None
+    kind = str(raw.get("kind") or "").lower().strip()
+    if kind not in DIAGRAMS:
+        return None
+    labels = []
+    for item in raw.get("labels") or []:
+        text = " ".join(re.sub(r"[^A-Za-z0-9 '&%-]", "", str(item or "")).split()[:3])[:16]
+        if text:
+            labels.append(text)
+    if len(labels) < 2:
+        return None
+    title = " ".join(re.sub(r"[^A-Za-z0-9 '&%?-]", "", str(raw.get("title") or "")).split()[:4])[:26]
+    return {"kind": kind, "title": title, "labels": labels[:4]}
+
+
+def space_diagrams(beats: list[dict]) -> None:
+    """Never on the first line, at most one line in four, and at most 3 per video."""
+    last, count = -9, 0
+    for i, beat in enumerate(beats):
+        if not beat["scene"].get("diagram"):
+            continue
+        if i == 0 or i - last < 4 or count >= 3:
+            beat["scene"]["diagram"] = None
+            continue
+        last, count = i, count + 1
 
 
 def _plan_prompt(title: str, beats: list[dict], start: int, tone: str) -> str:
@@ -172,6 +206,13 @@ def _plan_prompt(title: str, beats: list[dict], start: int, tone: str) -> str:
         "a prop keep the cast to 1 person (studio allows 2).\n"
         "- shot: \"wide\" or \"close\" (close = a face close-up of the single speaker, no prop; use it for "
         "jokes and reactions).\n"
+        "- diagram: optional, ONLY for a line that explains HOW or WHY the thing works; that line then shows "
+        "an animated diagram instead of people: {\"kind\": one of " + ", ".join(DIAGRAMS) + ", \"title\": "
+        "\"2-4 words\", \"labels\": [2-4 labels of 1-3 words]}. gears = parts driving each other; forces = "
+        "something pushing on an object (labels: the object, then the forces); steps = a process in order; "
+        "compare = without vs with (2 labels); layers = what it is made of, top to bottom; flow = something "
+        "moving from A to B (labels: from, to, what moves). Use it for at most one line in four, never the "
+        "first line.\n"
         "- Change the set or the cast often so the video never looks frozen; keep a set for 2-3 lines at most.\n"
         'Return JSON only: {"scenes": [{"n": 1, "set": "studio", "cast": [{"who": "kid", "expr": "think", '
         '"pose": "chin", "talking": true}], "prop": {"name": "pencil", "label": "Pencils"}, "shot": "wide"}]} '
@@ -207,7 +248,9 @@ def plan_scenes(beats: list[dict], title: str, channel=None) -> list[dict]:
                 beat["scene"] = fallback_scene(beat["text"], i, title)
                 fallbacks += 1
     _vary(beats)
-    print(f"[3d] {len(beats)} shots: {planned} planned, {fallbacks} from the words")
+    space_diagrams(beats)
+    diagrams = sum(1 for b in beats if b["scene"].get("diagram"))
+    print(f"[3d] {len(beats)} shots: {planned} planned, {fallbacks} from the words, {diagrams} diagram(s)")
     return beats
 
 
@@ -252,8 +295,9 @@ def timeline(story: dict) -> dict:
         sc = b["scene"]
         scenes.append({"set": sc["set"], "start": round(float(b["start"]) if n else 0.0, 3), "end": round(float(end), 3),
                        "text": b["text"], "chars": sc["chars"], "prop": sc.get("prop"), "shot": sc.get("shot", "wide"),
-                       "words": ws})
-    return {"fps": FPS, "total": story["seconds"], "audio": "", "note": "", "captions": True, "scenes": scenes}
+                       "diagram": sc.get("diagram"), "words": ws})
+    return {"fps": FPS, "total": story["seconds"], "audio": "", "note": "", "captions": True, "scenes": scenes,
+            "mouth": story.get("mouth") or []}
 
 
 def _npx() -> str:
@@ -266,6 +310,11 @@ def render(story: dict, run_dir: Path, out: Path) -> Path:
 
     run_dir = run_dir.resolve()
     wide = bool(story.get("wide"))
+    if "mouth" not in story:
+        # Real mouth shapes from the narration (lipsync.py); [] = mouths flap as before.
+        from .lipsync import mouth_cues
+
+        story["mouth"] = mouth_cues(run_dir / "voice.wav", run_dir)
     props_file = run_dir / "why3d_props.json"
     props_file.write_text(json.dumps(timeline(story)), encoding="utf-8")
     silent = run_dir / "why3d_silent.mp4"

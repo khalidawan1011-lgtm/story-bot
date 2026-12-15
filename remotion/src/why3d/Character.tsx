@@ -1,5 +1,6 @@
 import React, { useMemo } from "react";
 import * as THREE from "three";
+import { MOUTH_OPEN, ROUNDED } from "../lipsync";
 
 // Our own cartoon cast, built from primitives: a big round head with a face
 // painted on a canvas (so expressions and lip-sync are just redraws), a soft
@@ -32,7 +33,8 @@ const std = (color: string, rough = 0.6) => new THREE.MeshStandardMaterial({ col
 
 const FACE = 512;
 
-function drawFace(g: CanvasRenderingContext2D, look: Look, expr: Expr, mouthOpen: number, blink: boolean, gaze: number) {
+function drawFace(g: CanvasRenderingContext2D, look: Look, expr: Expr, mouthOpen: number, blink: boolean, gaze: number,
+  rounded = false) {
   g.clearRect(0, 0, FACE, FACE);
   const ex = [FACE * 0.33, FACE * 0.67];
   const ey = FACE * 0.43;
@@ -84,7 +86,8 @@ function drawFace(g: CanvasRenderingContext2D, look: Look, expr: Expr, mouthOpen
   const mx = FACE / 2, my = FACE * 0.7;
   g.lineCap = "round"; g.lineJoin = "round";
   if (mouthOpen > 0.05) {
-    const h = 18 + mouthOpen * 46, w = 48 + mouthOpen * 8;
+    // A rounded shape (O, OO) is narrow and tall; the rest are wide.
+    const h = 18 + mouthOpen * 46, w = rounded ? 26 + mouthOpen * 10 : 48 + mouthOpen * 8;
     g.fillStyle = "#7a1f2b"; g.strokeStyle = INK; g.lineWidth = 7;
     g.beginPath(); g.ellipse(mx, my + 4, w, h, 0, 0, Math.PI * 2); g.fill(); g.stroke();
     g.fillStyle = "#e86a72";
@@ -147,7 +150,9 @@ const Arm: React.FC<{ side: 1 | -1; a: ArmPose; mat: THREE.Material; skin: THREE
 export const Character: React.FC<{
   who: Who; x: number; z?: number; rotY?: number; expr: Expr; pose: Pose; talking: boolean;
   speaking: boolean; t: number; phase: number; walkIn?: number; delay?: number; enterDist?: number;
-}> = ({ who, x, z = 0, rotY = 0, expr, pose: p, speaking, t, phase, walkIn = 0, delay = 0, enterDist = 1.4 }) => {
+  lipsync?: boolean; mouthShape?: string | null;
+}> = ({ who, x, z = 0, rotY = 0, expr, pose: p, speaking, t, phase, walkIn = 0, delay = 0, enterDist = 1.4,
+  lipsync = false, mouthShape = null }) => {
   const look = LOOKS[who];
   const mats = useMemo(() => ({
     skin: new THREE.MeshStandardMaterial({ color: SKIN, roughness: 0.5, emissive: "#3a2216", emissiveIntensity: 0.35 }), body: std(look.body, 0.65), legs: std(look.legs, 0.7), shoe: std(look.shoe, 0.5),
@@ -173,9 +178,12 @@ export const Character: React.FC<{
   const step = walking ? Math.sin((t - delay) * 13) : 0;
 
   const blink = ((t + phase) % 3.4) < 0.11;
-  const mouth = speaking ? 0.35 + 0.65 * Math.abs(Math.sin(t * 17 + phase)) : 0;
+  // Real mouth shapes from the narration when there are any (lipsync.py), else a flap.
+  const mouth = !speaking ? 0 : lipsync ? (mouthShape ? MOUTH_OPEN[mouthShape] ?? 0.4 : 0)
+    : 0.35 + 0.65 * Math.abs(Math.sin(t * 17 + phase));
   const g = face.c.getContext("2d")!;
-  drawFace(g, look, expr, mouth, blink, expr === "think" ? 0.6 : Math.sin(t * 0.7 + phase) * 0.25);
+  drawFace(g, look, expr, mouth, blink, expr === "think" ? 0.6 : Math.sin(t * 0.7 + phase) * 0.25,
+    speaking && lipsync && !!mouthShape && ROUNDED.has(mouthShape));
   face.tex.needsUpdate = true;
 
   const breathe = 1 + Math.sin(t * 2.4 + phase) * 0.015;

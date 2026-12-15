@@ -310,8 +310,14 @@ def render(story: dict, run_dir: Path, out: Path) -> Path:
 
     run_dir = run_dir.resolve()
     wide = bool(story.get("wide"))
+    if "mouth" not in story:
+        # Real mouth shapes from the narration (lipsync.py); [] = mouths flap as before.
+        from .lipsync import mouth_cues
+
+        story["mouth"] = mouth_cues(run_dir / "voice.wav", run_dir)
     props = {"title": story["title"], "seconds": story["seconds"], "wide": wide, "captions": True,
-             "beats": [{k: b[k] for k in ("text", "start", "end", "words", "scene")} for b in story["beats"]]}
+             "beats": [{k: b[k] for k in ("text", "start", "end", "words", "scene")} for b in story["beats"]],
+             "mouth": story.get("mouth") or []}
     props_file = run_dir / "stick_props.json"
     props_file.write_text(json.dumps(props), encoding="utf-8")
     silent = run_dir / "stick_silent.mp4"

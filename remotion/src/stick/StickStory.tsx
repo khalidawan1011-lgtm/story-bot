@@ -1,5 +1,6 @@
 import React from "react";
 import { AbsoluteFill, Composition, interpolate, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
+import { mouthAt, type MouthCue } from "../lipsync";
 
 // Stick-figure explainer videos (src/stick_video.py, "visuals": "stick").
 // Black board, white chalk-like hand-drawn figures, ONE accent colour (yellow).
@@ -15,7 +16,8 @@ type Bubble = { who: number; text: string; kind: string };
 type Prop = { name: string; at?: string };
 type Scene = { characters: Char[]; group?: number; bubble?: Bubble | null; props: Prop[]; caption?: string; accent?: string };
 type Beat = { text: string; start: number; end: number; words: Word[]; scene: Scene };
-export type StickProps = { title: string; seconds: number; wide?: boolean; captions?: boolean; beats: Beat[] };
+export type StickProps = { title: string; seconds: number; wide?: boolean; captions?: boolean; beats: Beat[];
+  mouth?: MouthCue[] };
 
 const BG = "#0C0C0E";
 const INK = "#F0F0EC";
@@ -218,6 +220,9 @@ function figureDrawing(pz: Pose, variant: string): Drawing {
     frown: arc(hx, hy + 0.72, 0.38, 0.25, 205, 335, 10),
     flat: [[hx - 0.28, hy + 0.45], [hx + 0.3, hy + 0.43]],
     open: circle(hx + 0.05, hy + 0.47, 0.16),
+    // Lip-sync shapes (lipsync.ts): a small round O and a wide-open mouth.
+    o_small: circle(hx + 0.03, hy + 0.47, 0.09),
+    open_big: arc(hx, hy + 0.47, 0.3, 0.24, 0, 360, 14),
   };
   lines.push(m[pz.mouth] || m.smile);
   if (variant === "tuft") {
@@ -503,6 +508,12 @@ const StickStory: React.FC<StickProps> = (p) => {
   const items: React.ReactNode[] = [];
   chars.forEach((c, i) => {
     const pz = pose(c.pose, lt + i * 0.37);
+    if (c.pose === "talk" && p.mouth && p.mouth.length) {
+      // The talking figure mouths the narration's real sounds (lipsync.py).
+      const shape = mouthAt(p.mouth, t);
+      pz.mouth = !shape || shape === "A" ? "flat" : shape === "D" ? "open_big"
+        : shape === "E" || shape === "F" || shape === "B" || shape === "G" ? "o_small" : "open";
+    }
     const at = placed[i];
     const bob = Math.sin((t + i) * 2.4) * 0.035 - (pz.lift || 0);
     const u = U * at.scale;

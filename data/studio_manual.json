@@ -1,0 +1,4 @@
+{
+  "_note": "Videos the owner uploads by hand in YouTube Studio (API quota is ~5 uploads a day). The bot never uploads these; scripts/studio_export.py packs them.",
+  "pondermals": [124, 132, 133, 140, 141, 142, 152, 153, 154, 163, 164]
+}
